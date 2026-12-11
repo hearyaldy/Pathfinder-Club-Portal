@@ -425,32 +425,17 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
       {/* Roster Controls & Filters */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Unit Filter tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto p-1 bg-slate-100 rounded-lg shrink-0 no-scrollbar">
-            <button
-              onClick={() => setSelectedUnitFilter('All')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                selectedUnitFilter === 'All'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              All Units
-            </button>
-            {units.map((u) => (
-              <button
-                key={u.id}
-                onClick={() => setSelectedUnitFilter(u.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  selectedUnitFilter === u.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {u.name}
-              </button>
+          {/* Unit Filter dropdown */}
+          <select
+            value={selectedUnitFilter}
+            onChange={(e) => setSelectedUnitFilter(e.target.value)}
+            className="w-full md:w-auto px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 shrink-0 focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
+          >
+            <option value="All">All Units</option>
+            {[...units].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
             ))}
-          </div>
+          </select>
 
           {/* Batch Action button */}
           <div className="flex items-center gap-2 shrink-0">
