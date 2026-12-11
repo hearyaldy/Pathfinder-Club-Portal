@@ -12,10 +12,10 @@ import {
   writeBatch,
   CollectionReference,
 } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { currencyCode } from '../utils/currency';
-import { assertCanDeleteUser, userProfileUpdate } from '../utils/userProfile';
+import { hasApprovedAccess, assertCanDeleteUser, userProfileUpdate } from '../utils/userProfile';
 import {
   Member,
   MemberDetails,
@@ -74,6 +74,11 @@ interface ClubContextType {
 
   // User profiles; sign-in/sign-up/sign-out go through Firebase Auth.
   currentUser: AuthUser | null;
+  canAccessLeadership: boolean;
+  sessionProfile: AuthUser | null;
+  signedInUser: User | null;
+  profileLoading: boolean;
+  profileError: string;
   staffUsers: AuthUser[];
   staffUsersLoading: boolean;
   staffUsersError: string;
@@ -245,7 +250,12 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [staffUsers, setStaffUsers] = useState<AuthUser[]>([]);
   const [staffUsersLoading, setStaffUsersLoading] = useState(false);
   const [staffUsersError, setStaffUsersError] = useState('');
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [sessionProfile, setSessionProfile] = useState<AuthUser | null>(null);
+  const [signedInUser, setSignedInUser] = useState<User | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
+  const currentUser = hasApprovedAccess(sessionProfile) ? sessionProfile : null;
+  const canAccessLeadership = !!currentUser && currentUser.role !== 'Parent / Member';
   const [allMembers, setAllMembers] = useState<Member[]>([]);
   const [allEvents, setAllEvents] = useState<ClubEvent[]>([]);
   const [allAttendance, setAllAttendance] = useState<AttendanceRecord[]>([]);
@@ -259,7 +269,7 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [allUnits, setAllUnits] = useState<ClubUnit[]>([]);
   const [allClubs, setAllClubs] = useState<ClubEntity[]>([]);
   const [allDivisions, setAllDivisions] = useState<Division[]>([]);
-  const [currentOrgId, setCurrentOrgId] = useState<string>('org-grace');
+  const [currentOrgId, setCurrentOrgId] = useState<string>('');
   const [currentClubId, setCurrentClubId] = useState<string>('');
 
   // Live Firestore sync — replaces the old localStorage read/write pairs.
@@ -294,8 +304,8 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     setStaffUsers([]);
     setStaffUsersError('');
-    setStaffUsersLoading(!!currentUser?.id);
-    if (!currentUser?.id) return;
+    setStaffUsersLoading(currentUser?.role === 'Super Admin');
+    if (currentUser?.role !== 'Super Admin') return;
     return onSnapshot(usersCol, snapshot => {
       setStaffUsers(snapshot.docs.map(document => ({ ...document.data(), id: document.id } as AuthUser)));
       setStaffUsersLoading(false);
@@ -303,7 +313,7 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStaffUsersError('User accounts could not be loaded. Check your connection and permissions, then reload the page.');
       setStaffUsersLoading(false);
     });
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.role]);
 
   const canManageScoring = !!currentUser && currentUser.role !== 'Parent / Member' && (
     currentUser.orgId === currentOrgId || ['Super Admin', 'Mission Youth Director', 'District Coordinator'].includes(currentUser.role)
@@ -357,14 +367,22 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       unsubUserDoc?.();
       unsubUserDoc = undefined;
-      if (!user) {
-        setCurrentUser(null);
-        return;
-      }
+      setSignedInUser(user);
+      setSessionProfile(null);
+      setProfileError('');
+      setProfileLoading(!!user);
+      if (!user) return;
       unsubUserDoc = onSnapshot(
         doc(db, 'users', user.uid),
-        (snap) => setCurrentUser(snap.exists() ? ({ ...(snap.data() as object), id: user.uid } as AuthUser) : null),
-        (err) => console.error('Failed to load leader profile:', err)
+        (snap) => {
+          setSessionProfile(snap.exists() ? ({ ...snap.data(), id: user.uid } as AuthUser) : null);
+          setProfileLoading(false);
+        },
+        () => {
+          setSessionProfile(null);
+          setProfileLoading(false);
+          setProfileError('Your account could not be loaded. Check your connection and reload the page.');
+        }
       );
     });
     return () => {
@@ -377,6 +395,7 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (currentUser?.orgId && currentUser.role !== 'Super Admin' && currentUser.role !== 'Mission Youth Director' && currentUser.role !== 'District Coordinator') {
       setCurrentOrgId(currentUser.orgId);
+      if (currentUser.clubId) setCurrentClubId(currentUser.clubId);
     }
   }, [currentUser]);
 
@@ -470,6 +489,13 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Effective coordinates: either simulated location or detected GPS
   const effectiveLat = geoSettings.simulatedLocation?.latitude ?? geoLocationState.userLat;
   const effectiveLng = geoSettings.simulatedLocation?.longitude ?? geoLocationState.userLng;
+
+  // Keep the selected church valid when organizations are added or removed.
+  useEffect(() => {
+    if (organizations.length && !organizations.some(org => org.id === currentOrgId)) {
+      setCurrentOrgId(organizations[0].id);
+    }
+  }, [organizations, currentOrgId]);
 
   // Derived current org
   const currentOrg = organizations.find(o => o.id === currentOrgId) || organizations[0];
@@ -627,6 +653,9 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
       id: ref.id,
       orgId: currentOrgId,
       registrationNumber: regNumber,
+      schoolGrade: data.schoolGrade?.trim() || undefined,
+      schoolSection: data.schoolSection?.trim() || undefined,
+      schoolYear: data.schoolYear?.trim() || undefined,
       branch: data.branch,
       className: data.className || (data.branch === 'Pathfinders' ? 'Friend' : 'Busy Bee'),
       clubId: resolvedClubId,
@@ -801,7 +830,7 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateStaffUser = async (uid: string, updates: Partial<AuthUser>): Promise<void> => {
     const target = uid === currentUser?.id ? currentUser : staffUsers.find(user => user.id === uid);
     if (!target) throw new Error('This user is no longer available.');
-    const fields = userProfileUpdate(currentUser, target, updates, staffUsers, organizations);
+    const fields = userProfileUpdate(currentUser, target, updates, staffUsers, organizations, allClubs);
     await updateDoc(doc(db, 'users', uid), fields);
   };
 
@@ -1279,8 +1308,8 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
   if (!currentOrg) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 text-sm text-center p-6">
-        No church organizations found in Firestore.<br />
-        Run the seed script (<code>npm run seed:firebase</code>) to populate initial data.
+        Your club portal is awaiting setup.<br />
+        Contact your administrator to register your church and clubs.
       </div>
     );
   }
@@ -1303,6 +1332,11 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateOrganization,
         addOrganization,
         currentUser,
+        canAccessLeadership,
+        sessionProfile,
+        signedInUser,
+        profileLoading,
+        profileError,
         staffUsers,
         staffUsersLoading,
         staffUsersError,

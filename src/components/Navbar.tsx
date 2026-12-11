@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Compass, UserPlus, ClipboardCheck, Clock, Users, Calendar, QrCode,
-  Settings, ShieldCheck, ChevronDown, MapPin, UserCog, FileBarChart, UserRound,
+  Settings, ShieldCheck, ChevronDown, MapPin, UserCog, FileBarChart, UserRound, BookOpenCheck,
 } from 'lucide-react';
 import { useClub } from '../context/ClubContext';
 
 export type ActiveTab =
   | 'guest-home' | 'member-hub' | 'register' | 'calendar' | 'attendance'
-  | 'admin' | 'directory' | 'settings' | 'super-admin' | 'reports' | 'member-detail' | 'user-profile' | 'user-detail';
+  | 'student-grades' | 'admin' | 'directory' | 'settings' | 'super-admin' | 'reports' | 'member-detail' | 'user-profile' | 'user-detail';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -22,7 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const {
     members, currentOrg, currentClub, geofencedChurches, setCurrentOrgId,
-    currentUser, distanceToCurrentChurch, geoSettings,
+    currentUser, canAccessLeadership, distanceToCurrentChurch, geoSettings,
   } = useClub();
   const [toolsOpen, setToolsOpen] = useState(false);
   const tools = useRef<HTMLDivElement>(null);
@@ -48,12 +48,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [toolsOpen]);
 
   const openTool = (action: () => void) => { setToolsOpen(false); action(); };
-  const navItems: { id: ActiveTab; label: string; icon: typeof Compass; count?: number }[] = currentUser ? [
+  const navItems: { id: ActiveTab; label: string; icon: typeof Compass; count?: number }[] = canAccessLeadership ? [
     { id: 'attendance', label: 'Live Attendance', icon: Clock },
     { id: 'admin', label: 'Church Review', icon: ClipboardCheck, count: pendingCount },
     { id: 'directory', label: 'Members & Passes', icon: Users },
     { id: 'register', label: 'Register', icon: UserPlus },
     { id: 'calendar', label: 'Events', icon: Calendar },
+    { id: 'student-grades', label: 'Student Grades', icon: BookOpenCheck },
   ] : [
     { id: 'guest-home', label: 'Church & Club', icon: Compass },
     { id: 'member-hub', label: 'My Pass & Status', icon: QrCode },
@@ -103,8 +104,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <MapPin className="h-4 w-4 shrink-0 text-blue-900" />
                   <span>Location settings<span className="block text-xs font-normal text-slate-500">{distanceToCurrentChurch !== null ? `${distanceToCurrentChurch} mi from church` : geoSettings.enabled ? 'Geofencing enabled' : 'Geofencing disabled'}</span></span>
                 </button>
-                {currentUser && <button type="button" onClick={() => openTool(() => setActiveTab('settings'))} className={toolClass} aria-current={activeTab === 'settings' ? 'page' : undefined}><Settings className="h-4 w-4 shrink-0" />Settings & Levels</button>}
-                {currentUser && <button type="button" onClick={() => openTool(() => setActiveTab('reports'))} className={toolClass} aria-current={activeTab === 'reports' ? 'page' : undefined}><FileBarChart className="h-4 w-4 shrink-0" />Reports</button>}
+                {canAccessLeadership && <button type="button" onClick={() => openTool(() => setActiveTab('settings'))} className={toolClass} aria-current={activeTab === 'settings' ? 'page' : undefined}><Settings className="h-4 w-4 shrink-0" />Settings & Levels</button>}
+                {canAccessLeadership && <button type="button" onClick={() => openTool(() => setActiveTab('reports'))} className={toolClass} aria-current={activeTab === 'reports' ? 'page' : undefined}><FileBarChart className="h-4 w-4 shrink-0" />Reports</button>}
                 {currentUser?.role === 'Super Admin' && <button type="button" onClick={() => openTool(() => setActiveTab('super-admin'))} className={toolClass} aria-current={activeTab === 'super-admin' ? 'page' : undefined}><UserCog className="h-4 w-4 shrink-0" />Manage Users</button>}
                 <div className="mt-1 border-t border-slate-100 pt-1">
                   <button type="button" onClick={() => openTool(onOpenAuthModal)} className={toolClass}><ShieldCheck className="h-4 w-4 shrink-0" />{currentUser ? 'Account & Sign Out' : 'Leader Sign In'}</button>

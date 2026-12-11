@@ -80,7 +80,7 @@ export const MemberHub: React.FC<MemberHubProps> = ({
             Check Your Registration Status & Digital Pass
           </h1>
           <p className="text-sm text-blue-200 leading-relaxed">
-            No password required! Simply enter your club pass number (e.g. <strong className="font-mono text-white">PF-2026-101</strong>) or parent phone number below to view your real-time approval status, assigned unit counselor, dues record, and digital check-in QR code.
+            No password required! Simply enter your club pass number or parent phone number below to view your real-time approval status, assigned unit counselor, dues record, and digital check-in QR code.
           </p>
 
           {/* Quick Action Links */}
@@ -121,7 +121,7 @@ export const MemberHub: React.FC<MemberHubProps> = ({
               type="text"
               value={searchCode}
               onChange={(e) => setSearchCode(e.target.value)}
-              placeholder="e.g. PF-2026-101, Josiah Vance, or (555) 234-8901"
+              placeholder="Registration code, full name, or parent phone number"
               className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-medium"
             />
           </div>
@@ -133,24 +133,7 @@ export const MemberHub: React.FC<MemberHubProps> = ({
           </button>
         </form>
 
-        {/* Quick Sample Chips for Test Lookup */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-slate-500">
-          <span className="text-[11px] font-semibold text-slate-600">Quick test sample codes:</span>
-          {members.slice(0, 4).map(m => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => {
-                setSearchCode(m.registrationNumber);
-                setSearchedMember(m);
-                setHasSearched(true);
-              }}
-              className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-[11px] text-slate-700 transition-colors"
-            >
-              {m.registrationNumber} ({m.firstName})
-            </button>
-          ))}
-        </div>
+
       </div>
 
       {/* Lookup Results Display */}
@@ -220,7 +203,7 @@ export const MemberHub: React.FC<MemberHubProps> = ({
                     </span>
                   </div>
                   <p className="opacity-90 leading-relaxed">
-                    {searchedMember.statusNotes || 'Your registration is in good standing with Grace SDA Church leadership.'}
+                    {searchedMember.statusNotes || `Your registration is in good standing with ${currentOrg.churchName} leadership.`}
                   </p>
                 </div>
               </div>
@@ -357,14 +340,14 @@ export const MemberHub: React.FC<MemberHubProps> = ({
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase tracking-wider">
               Ages 4 to 9 (Pre-K to 4th Grade)
             </span>
-            <span className="text-xs font-semibold text-slate-500">Grace SDA Church</span>
+            <span className="text-xs font-semibold text-slate-500">{currentOrg.churchName}</span>
           </div>
           <h3 className="text-lg font-bold text-slate-900">Adventurer Club Ministry</h3>
           <p className="text-xs text-slate-600 leading-relaxed">
             Designed to strengthen parent-child bonds with active hands-on learning, nature discovery, and Bible story awards. Classes include Little Lamb, Eager Beaver, Busy Bee, Sunbeam, Builder, and Helping Hand.
           </p>
           <div className="pt-2 text-xs text-emerald-800 font-semibold flex items-center gap-1">
-            <span>Meeting time: 1st & 3rd Sabbath at 2:30 PM</span>
+            <span>Meeting time: {clubs.find(club => club.clubType === 'Adventurer')?.meetingSchedule || currentOrg.meetingSchedule || 'Contact your club leader'}</span>
           </div>
         </div>
 
@@ -381,7 +364,7 @@ export const MemberHub: React.FC<MemberHubProps> = ({
             A worldwide scouting ministry focused on camping, outdoor survival, marching drill, community service, and over 450 vocational and nature honors. Classes include Friend, Companion, Explorer, Ranger, Voyager, and Guide.
           </p>
           <div className="pt-2 text-xs text-blue-900 font-semibold flex items-center gap-1">
-            <span>Meeting time: 1st & 3rd Sabbath at 2:30 PM</span>
+            <span>Meeting time: {clubs.find(club => club.clubType === 'Adventurer')?.meetingSchedule || currentOrg.meetingSchedule || 'Contact your club leader'}</span>
           </div>
         </div>
       </div>

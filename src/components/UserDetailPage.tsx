@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Save, UserRound, Building2, ShieldCheck, Award, CheckCircle2, Mail } from 'lucide-react';
 import { useClub } from '../context/ClubContext';
-import { AuthUser, USER_ROLES, UserRole } from '../types/club';
+import { AuthUser, USER_ROLES, UserRole, AccountStatus } from '../types/club';
 
 const ProfileSection: React.FC<{ title: string; description: string; icon: typeof UserRound; children: React.ReactNode }> = ({ title, description, icon: Icon, children }) => (
   <section className="min-w-0 rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -14,15 +14,15 @@ const ProfileSection: React.FC<{ title: string; description: string; icon: typeo
 );
 
 const UserDetailForm: React.FC<{ user: AuthUser; onBack: () => void }> = ({ user, onBack }) => {
-  const { currentUser, organizations, staffUsers, updateStaffUser } = useClub();
+  const { currentUser, organizations, allClubs, staffUsers, updateStaffUser } = useClub();
   const admin = currentUser?.role === 'Super Admin';
   const ownProfile = currentUser?.id === user.id;
-  const [details, setDetails] = useState({ name: user.name, phone: user.phone ?? '', role: user.role, orgId: user.orgId, investedMasterGuide: !!user.investedMasterGuide });
+  const [details, setDetails] = useState({ name: user.name, phone: user.phone ?? '', role: user.role, orgId: user.orgId, clubId: user.clubId ?? '', accountStatus: user.accountStatus ?? 'Approved' as AccountStatus, investedMasterGuide: !!user.investedMasterGuide });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const keys = ['name', 'phone', ...(admin ? ['role', 'orgId', 'investedMasterGuide'] as const : [])] as const;
-  const changes = Object.fromEntries(keys.filter(key => details[key] !== (key === 'phone' ? user.phone ?? '' : key === 'investedMasterGuide' ? !!user.investedMasterGuide : user[key])).map(key => [key, details[key]])) as Partial<AuthUser>;
+  const keys = ['name', 'phone', ...(admin ? ['role', 'orgId', 'clubId', 'accountStatus', 'investedMasterGuide'] as const : [])] as const;
+  const changes = Object.fromEntries(keys.filter(key => details[key] !== (key === 'phone' ? user.phone ?? '' : key === 'investedMasterGuide' ? !!user.investedMasterGuide : key === 'clubId' ? user.clubId ?? '' : key === 'accountStatus' ? user.accountStatus ?? 'Approved' : user[key])).map(key => [key, details[key]])) as Partial<AuthUser>;
   const dirty = Object.keys(changes).length > 0;
   const organization = organizations.find(org => org.id === user.orgId);
   const lastAdmin = user.role === 'Super Admin' && staffUsers.filter(account => account.role === 'Super Admin').length <= 1;
@@ -70,12 +70,16 @@ const UserDetailForm: React.FC<{ user: AuthUser; onBack: () => void }> = ({ user
         </div>
         <ProfileSection title="Organization & access" description="Church assignment, role, and leadership status." icon={Building2}>
           {admin ? <>
-            <label className="block text-xs font-semibold text-slate-700">Assigned church<select className={inputClass} value={details.orgId} onChange={event => change('orgId', event.target.value)}><option value="" disabled>Choose a church</option>{details.orgId && !organizations.some(org => org.id === details.orgId) && <option value={details.orgId}>Previous church (unavailable)</option>}{organizations.map(org => <option key={org.id} value={org.id}>{org.churchName}</option>)}</select></label>
-            <label className="block text-xs font-semibold text-slate-700">Role<select className={inputClass} disabled={lastAdmin} value={details.role} onChange={event => change('role', event.target.value as UserRole)}>{USER_ROLES.map(role => <option key={role}>{role}</option>)}</select></label>
+            <label className="block text-xs font-semibold text-slate-700">Approval status<select className={inputClass} disabled={ownProfile} value={details.accountStatus} onChange={event => change('accountStatus', event.target.value as AccountStatus)}><option>Pending</option><option>Approved</option><option>Rejected</option></select></label>
+            <p className="text-xs text-slate-500">Select the role and club below, then save with Approved to grant access. Pending and Rejected accounts have no leadership access.</p>
+            <label className="block text-xs font-semibold text-slate-700">Assigned club<select className={inputClass} value={details.clubId} onChange={event => change('clubId', event.target.value)}><option value="" disabled>Choose a club</option>{allClubs.filter(club => club.orgId === details.orgId).map(club => <option key={club.id} value={club.id}>{club.name}</option>)}</select></label>
+            <label className="block text-xs font-semibold text-slate-700">Assigned church<select className={inputClass} value={details.orgId} onChange={event => setDetails(previous => ({ ...previous, orgId: event.target.value, clubId: '' }))}><option value="" disabled>Choose a church</option>{details.orgId && !organizations.some(org => org.id === details.orgId) && <option value={details.orgId}>Previous church (unavailable)</option>}{organizations.map(org => <option key={org.id} value={org.id}>{org.churchName}</option>)}</select></label>
+            <label className="block text-xs font-semibold text-slate-700">Role<select className={inputClass} disabled={lastAdmin || (ownProfile && user.role === 'Super Admin')} value={details.role} onChange={event => change('role', event.target.value as UserRole)}>{USER_ROLES.map(role => <option key={role}>{role}</option>)}</select></label>
             {lastAdmin && <p className="text-xs leading-relaxed text-amber-700">Promote another Super Admin before changing this account’s role.</p>}
             <label className="flex items-start gap-2.5 rounded-xl border border-amber-100 bg-amber-50/50 p-3 text-xs font-semibold text-slate-700"><input type="checkbox" checked={details.investedMasterGuide} onChange={event => change('investedMasterGuide', event.target.checked)} className="mt-0.5 accent-blue-900" />Invested Master Guide</label>
           </> : <>
             <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Assigned church</p><p className="mt-1 break-words text-sm font-semibold text-slate-800">{organization?.churchName ?? 'No church assigned'}</p></div>
+            <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Assigned club</p><p className="mt-1 text-sm font-semibold text-slate-800">{allClubs.find(club => club.id === user.clubId)?.name ?? 'No club assigned'}</p></div>
             <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Role</p><p className="mt-1 text-sm font-semibold text-slate-800">{user.role}</p></div>
             <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Master Guide status</p><p className="mt-1 text-sm font-semibold text-slate-800">{user.investedMasterGuide ? 'Invested Master Guide' : 'Not recorded'}</p></div>
             <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">Contact a Super Admin to update your role, church assignment, or Master Guide status.</p>

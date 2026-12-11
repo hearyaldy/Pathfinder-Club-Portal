@@ -22,7 +22,7 @@ const DetailSection: React.FC<{ id: string; icon: typeof UserRound; title: strin
 );
 
 const MemberDetailForm: React.FC<{ member: Member; onBack: () => void }> = ({ member, onBack }) => {
-  const { updateMemberDetails, allUnits, allClubs, getMemberHonors, addMemberHonor, deleteMemberHonor, currentOrg } = useClub();
+  const { updateMemberDetails, deleteMember, allUnits, allClubs, getMemberHonors, addMemberHonor, deleteMemberHonor, currentOrg } = useClub();
   const [unitId, setUnitId] = useState(member.unitId ?? '');
   const honors = getMemberHonors(member.id);
   const [newHonorCategory, setNewHonorCategory] = useState<HonorCategory>(HONOR_CATEGORIES[0]);
@@ -83,6 +83,12 @@ const MemberDetailForm: React.FC<{ member: Member; onBack: () => void }> = ({ me
         onChange={event => changeDetail(key, event.target.value)} />
     </label>
   );
+
+  const removeMember = () => {
+    if (!window.confirm(`Permanently remove ${member.firstName} ${member.lastName} from the club registry? This cannot be undone.`)) return;
+    deleteMember(member.id);
+    onBack();
+  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -151,6 +157,9 @@ const MemberDetailForm: React.FC<{ member: Member; onBack: () => void }> = ({ me
             <DetailSection id="member-placement" icon={Compass} title="Club & placement" description="Class, unit assignment, and uniform.">
               <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50/60 p-3"><span className="block text-[10px] font-bold uppercase tracking-wider text-blue-800">Club</span><p className="mt-1 break-words text-sm font-bold text-blue-950">{placementClub?.name || member.clubName || 'No club assigned'}</p></div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1">
+                {field('schoolGrade', 'School grade')}
+                {field('schoolSection', 'School section')}
+                {field('schoolYear', 'School year (e.g. 2026-27)')}
                 {member.branch === 'Staff' ? field('className', 'Class / Role') : (
                   <label className="block text-xs font-semibold text-slate-700">Class<select className={inputClass} value={details.className} onChange={e => changeDetail('className', e.target.value)}>
                     {!(classOptions as readonly string[]).includes(details.className) && <option value={details.className}>{details.className || 'Not recorded'}</option>}
@@ -208,7 +217,10 @@ const MemberDetailForm: React.FC<{ member: Member; onBack: () => void }> = ({ me
           </DetailSection>}
         </fieldset>
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:px-6">
-          <p aria-live="polite" className="flex items-center gap-2 text-xs text-slate-500"><span className={`h-1.5 w-1.5 rounded-full ${dirty ? 'bg-amber-500' : 'bg-emerald-500'}`} />{saving ? 'Saving member details…' : dirty ? 'You have unsaved changes' : 'Member details are up to date'}</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <p aria-live="polite" className="flex items-center gap-2 text-xs text-slate-500"><span className={`h-1.5 w-1.5 rounded-full ${dirty ? 'bg-amber-500' : 'bg-emerald-500'}`} />{saving ? 'Saving member details…' : dirty ? 'You have unsaved changes' : 'Member details are up to date'}</p>
+            <button type="button" disabled={saving} onClick={removeMember} className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-800 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />Delete Member</button>
+          </div>
           <div className="flex items-center justify-end gap-2"><button type="button" onClick={onBack} className="rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Back</button><button type="submit" disabled={saving || !!honorBusy} className="inline-flex items-center gap-2 rounded-xl bg-blue-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-50"><Save className="h-4 w-4" />{saving ? 'Saving…' : 'Save Member Details'}</button></div>
         </div>
       </form>

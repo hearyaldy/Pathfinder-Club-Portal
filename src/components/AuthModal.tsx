@@ -1,381 +1,117 @@
 import React, { useState } from 'react';
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signOut,
-} from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
-import {
-  X,
-  ShieldCheck,
-  UserPlus,
-  LogIn,
-  LogOut,
-  Compass,
-} from 'lucide-react';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { doc, runTransaction } from 'firebase/firestore';
+import { X, ShieldCheck, LogOut } from 'lucide-react';
 import { useClub } from '../context/ClubContext';
 import { auth, db } from '../firebase';
-import { AuthUser, UserRole } from '../types/club';
-
-interface AuthModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-}
+import { AuthUser } from '../types/club';
 
 function friendlyAuthError(err: unknown): string {
-  const code = (err as { code?: string } | undefined)?.code;
-  switch (code) {
-    case 'auth/email-already-in-use':
-      return 'An account with that email already exists — try signing in instead.';
-    case 'auth/invalid-email':
-      return 'That email address looks invalid.';
-    case 'auth/weak-password':
-      return 'Password must be at least 6 characters.';
-    case 'auth/wrong-password':
+  switch ((err as { code?: string })?.code) {
+    case 'auth/email-already-in-use': return 'This email already has an account. Please sign in.';
+    case 'auth/invalid-email': return 'Enter a valid email address.';
+    case 'auth/weak-password': return 'Use a password with at least 6 characters.';
     case 'auth/invalid-credential':
-    case 'auth/user-not-found':
-      return 'Incorrect email or password.';
-    default:
-      return 'Something went wrong. Please try again.';
+    case 'auth/wrong-password':
+    case 'auth/user-not-found': return 'Incorrect email or password.';
+    case 'auth/popup-blocked': return 'Allow popups for this site, then try Google sign-in again.';
+    case 'auth/popup-closed-by-user': return 'Google sign-in was cancelled. Try again when ready.';
+    case 'auth/unauthorized-domain': return 'This domain must be added to Firebase Authentication’s authorized domains.';
+    case 'auth/operation-not-allowed': return 'This sign-in provider needs to be enabled in Firebase Authentication.';
+    case 'auth/account-exists-with-different-credential': return 'Sign in using your existing email and password for this account.';
+    case 'permission-denied': return 'The request could not be saved. Check that the latest Firestore rules are deployed.';
+    default: return 'Something went wrong. Check your connection and try again.';
   }
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const { currentUser, organizations, currentOrgId } = useClub();
-
-  const [activeTab, setActiveTab] = useState<'signin' | 'register'>('signin');
-
-  // Sign-in form state
-  const [signInEmail, setSignInEmail] = useState('');
-  const [signInPassword, setSignInPassword] = useState('');
-  const [signInError, setSignInError] = useState('');
-  const [signInLoading, setSignInLoading] = useState(false);
-
-  // Registration form state
+export const AuthModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
+  const { signedInUser, sessionProfile, profileLoading, profileError, allClubs, organizations } = useClub();
+  const [tab, setTab] = useState<'signin' | 'register'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<UserRole>('Club Director');
-  const [selectedOrgId, setSelectedOrgId] = useState(currentOrgId);
-  const [isMasterGuide, setIsMasterGuide] = useState(true);
-  const [registerError, setRegisterError] = useState('');
-  const [registerLoading, setRegisterLoading] = useState(false);
+  const [clubId, setClubId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const inputClass = 'mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-900';
+  const availableClubs = allClubs.filter(club => organizations.some(org => org.id === club.orgId));
+  const clubSelect = <label className="block text-xs font-semibold text-slate-700">Which club do you belong to? *
+    <select required value={clubId} onChange={event => setClubId(event.target.value)} className={inputClass}>
+      <option value="">Choose your club</option>
+      {availableClubs.map(club => <option key={club.id} value={club.id}>{club.name} · {organizations.find(org => org.id === club.orgId)?.churchName}</option>)}
+    </select>
+    {!availableClubs.length && <span className="mt-2 block text-amber-800">No clubs are available yet. Ask an administrator to add your club.</span>}
+  </label>;
+
+  async function submitRequest(displayName: string) {
+    const user = auth.currentUser;
+    const club = availableClubs.find(item => item.id === clubId);
+    if (!user || !club || !displayName.trim()) throw new Error('Choose a club and enter your name.');
+    // Never overwrite an existing approval or assignment when someone signs in again.
+    await runTransaction(db, async transaction => {
+      const ref = doc(db, 'users', user.uid);
+      if ((await transaction.get(ref)).exists()) return;
+      const profile: Omit<AuthUser, 'id'> = {
+        name: displayName.trim(), email: user.email ?? '', role: 'Parent / Member',
+        orgId: club.orgId, clubId: club.id, accountStatus: 'Pending',
+      };
+      transaction.set(ref, profile);
+    });
+  }
+
+  async function run(action: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try { await action(); } catch (err) { setError(friendlyAuthError(err)); }
+    finally { setBusy(false); }
+  }
 
   if (!isOpen) return null;
-
-  const handleSignIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSignInError('');
-    setSignInLoading(true);
-    try {
-      await signInWithEmailAndPassword(auth, signInEmail.trim(), signInPassword);
-      onClose();
-    } catch (err) {
-      setSignInError(friendlyAuthError(err));
-    } finally {
-      setSignInLoading(false);
-    }
-  };
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !email.trim() || password.length < 6) {
-      setRegisterError('Please fill in your name, email, and a password of at least 6 characters.');
-      return;
-    }
-    setRegisterError('');
-    setRegisterLoading(true);
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      const profile: Omit<AuthUser, 'id'> = {
-        name: name.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
-        role,
-        orgId: selectedOrgId,
-        investedMasterGuide: isMasterGuide,
-      };
-      await setDoc(doc(db, 'users', cred.user.uid), profile);
-      onClose();
-    } catch (err) {
-      setRegisterError(friendlyAuthError(err));
-    } finally {
-      setRegisterLoading(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    await signOut(auth);
-    onClose();
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-      <div className="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Modal Header */}
-        <div className="px-6 py-4 bg-blue-950 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-400 text-blue-950 flex items-center justify-center font-bold">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-base leading-tight">Leadership & Admin Authentication</h3>
-              <p className="text-xs text-blue-200">
-                Mission · District · Church · Club Directorate
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-blue-200 hover:text-white rounded-md hover:bg-blue-900 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Current Active Session Ribbon */}
-        {currentUser && (
-          <div className="px-6 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Signed in as: <strong className="text-slate-900">{currentUser.name}</strong></span>
-              <span className="px-2 py-0.5 rounded-full bg-blue-900 text-white font-semibold text-[10px]">
-                {currentUser.role}
-              </span>
-            </div>
-            <button
-              onClick={handleSignOut}
-              className="text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          </div>
-        )}
-
-        {/* Tab switcher */}
-        <div className="flex border-b border-slate-200 px-6 pt-3 gap-4 text-xs font-semibold">
-          <button
-            onClick={() => setActiveTab('signin')}
-            className={`pb-2.5 transition-colors border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'signin'
-                ? 'border-blue-900 text-blue-900'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <LogIn className="w-4 h-4" />
-            <span>Sign In</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('register')}
-            className={`pb-2.5 transition-colors border-b-2 flex items-center gap-1.5 ${
-              activeTab === 'register'
-                ? 'border-blue-900 text-blue-900'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Register New Leader</span>
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-4">
-          {activeTab === 'signin' ? (
-            <form onSubmit={handleSignIn} className="space-y-4 text-xs">
-              <p className="text-xs text-slate-500">
-                Sign in with your leader email & password to access attendance, member review, and settings.
-              </p>
-
-              {signInError && (
-                <div className="px-3 py-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs">
-                  {signInError}
-                </div>
-              )}
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  value={signInEmail}
-                  onChange={(e) => setSignInEmail(e.target.value)}
-                  placeholder="leader@sda.org"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Password *</label>
-                <input
-                  type="password"
-                  required
-                  value={signInPassword}
-                  onChange={(e) => setSignInPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 flex justify-end">
-                <button
-                  type="submit"
-                  disabled={signInLoading}
-                  className="px-5 py-2 bg-blue-900 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold rounded-lg shadow-sm"
-                >
-                  {signInLoading ? 'Signing In…' : 'Sign In'}
-                </button>
-              </div>
-
-              {/* Hierarchy explanation card */}
-              <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-1">
-                <span className="font-bold block flex items-center gap-1.5">
-                  <Compass className="w-4 h-4 text-amber-600" />
-                  SDA Youth Ministries Administrative Levels:
-                </span>
-                <p className="text-[11px] text-amber-900 leading-relaxed">
-                  <strong>Mission/Conference</strong> oversees District Charters & Insurance · <strong>District</strong> unites local church clubs for joint rallies & camporees · <strong>Church Pastor & Board</strong> sponsors the club · <strong>Club Director</strong> manages roster, attendance & uniform inductions · <strong>Counselors</strong> lead individual units.
-                </p>
-              </div>
-            </form>
-          ) : (
-            /* Register Leader Form */
-            <form onSubmit={handleRegister} className="space-y-4 text-xs">
-              {registerError && (
-                <div className="px-3 py-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs">
-                  {registerError}
-                </div>
-              )}
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Full Name & Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Sister Brenda Adams, MG"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Email Address *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="leader@sda.org"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Password *
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 6 characters"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="(555) 000-0000"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Administrative Level & Role
-                  </label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as UserRole)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                  >
-                    <option value="Club Director">Club Director (Local Church)</option>
-                    <option value="Club Secretary">Club Secretary / Scribe</option>
-                    <option value="Unit Counselor">Unit Counselor</option>
-                    <option value="Church Pastor">Church Pastor / Youth Elder</option>
-                    <option value="District Coordinator">District Coordinator</option>
-                    <option value="Mission Youth Director">Mission / Conference Youth Director</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Assigned Church / Club
-                </label>
-                <select
-                  value={selectedOrgId}
-                  onChange={(e) => setSelectedOrgId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
-                >
-                  {organizations.map(org => (
-                    <option key={org.id} value={org.id}>
-                      {org.churchName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="pt-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isMasterGuide}
-                    onChange={(e) => setIsMasterGuide(e.target.checked)}
-                    className="rounded text-blue-900 focus:ring-blue-900"
-                  />
-                  <span className="font-semibold text-slate-800">
-                    Invested Master Guide (SDA Youth Leadership Certification)
-                  </span>
-                </label>
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('signin')}
-                  className="px-4 py-2 text-slate-600 hover:text-slate-900"
-                >
-                  Back
-                </button>
-                <button
-                  type="submit"
-                  disabled={registerLoading}
-                  className="px-5 py-2 bg-blue-900 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold rounded-lg shadow-sm"
-                >
-                  {registerLoading ? 'Creating Account…' : 'Register & Sign In'}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+    <div role="dialog" aria-modal="true" aria-labelledby="auth-title" className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex items-center justify-between bg-blue-950 px-6 py-4 text-white">
+        <h2 id="auth-title" className="flex items-center gap-2 font-bold"><ShieldCheck className="h-5 w-5 text-amber-400" />Club account</h2>
+        <button onClick={onClose} aria-label="Close sign-in" className="rounded-lg p-2 hover:bg-blue-900"><X className="h-5 w-5" /></button>
+      </div>
+      <div className="space-y-4 overflow-y-auto p-6">
+        {(error || profileError) && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error || profileError}</p>}
+        {profileLoading ? <p role="status">Loading your account…</p> : signedInUser ? <>
+          <p className="text-sm text-slate-600">Signed in as <strong>{signedInUser.email}</strong></p>
+          {sessionProfile ? <div role="status" className="space-y-2 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm">
+            <h3 className="font-bold">{sessionProfile.accountStatus === 'Pending' ? 'Waiting for admin approval' : sessionProfile.accountStatus === 'Rejected' ? 'Access request declined' : 'Account approved'}</h3>
+            <p>{sessionProfile.accountStatus === 'Pending' ? 'A Super Admin will review your club and assign your role. Leadership access will appear automatically after approval.' : sessionProfile.accountStatus === 'Rejected' ? 'Contact a Super Admin if your club or access needs to be reviewed again.' : `Your assigned role: ${sessionProfile.role}`}</p>
+            <p className="text-xs">Club: {allClubs.find(club => club.id === sessionProfile.clubId)?.name ?? organizations.find(org => org.id === sessionProfile.orgId)?.churchName ?? 'Unassigned'}</p>
+          </div> : !profileError && <form onSubmit={event => { event.preventDefault(); void run(() => submitRequest(name || signedInUser.displayName || '')); }} className="space-y-4">
+            <p className="text-sm text-slate-600">Choose your club to request access. An administrator will assign your role and approve your account.</p>
+            <label className="block text-xs font-semibold text-slate-700">Full name *<input required value={name || signedInUser.displayName || ''} onChange={event => setName(event.target.value)} className={inputClass} /></label>
+            {clubSelect}
+            <button disabled={busy || !clubId} className="w-full rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Submitting…' : 'Request approval'}</button>
+          </form>}
+          <button disabled={busy} onClick={() => void run(async () => { await signOut(auth); setName(''); setClubId(''); setPassword(''); onClose(); })} className="flex items-center gap-2 text-sm font-semibold text-rose-700"><LogOut className="h-4 w-4" />Sign out</button>
+        </> : <>
+          <button disabled={busy} onClick={() => void run(async () => {
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            await signInWithPopup(auth, provider);
+          })} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50">{busy ? 'Please wait…' : 'Continue with Google'}</button>
+          <p className="text-center text-xs text-slate-500">Or use email and password</p>
+          <div className="flex gap-4 border-b border-slate-200 text-sm font-semibold">{(['signin', 'register'] as const).map(value => <button key={value} onClick={() => { setTab(value); setError(''); }} className={`pb-2 ${tab === value ? 'border-b-2 border-blue-900 text-blue-900' : 'text-slate-500'}`}>{value === 'signin' ? 'Sign in' : 'Create account'}</button>)}</div>
+          <form onSubmit={event => { event.preventDefault(); void run(async () => {
+            if (tab === 'signin') { await signInWithEmailAndPassword(auth, email.trim(), password); }
+            else {
+              if (!availableClubs.some(club => club.id === clubId)) return;
+              await createUserWithEmailAndPassword(auth, email.trim(), password);
+              await submitRequest(name);
+            }
+          }); }} className="space-y-4">
+            {tab === 'register' && <label className="block text-xs font-semibold text-slate-700">Full name *<input required value={name} onChange={event => setName(event.target.value)} autoComplete="name" className={inputClass} /></label>}
+            <label className="block text-xs font-semibold text-slate-700">Email *<input type="email" required value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" className={inputClass} /></label>
+            <label className="block text-xs font-semibold text-slate-700">Password *<input type="password" required minLength={tab === 'register' ? 6 : undefined} value={password} onChange={event => setPassword(event.target.value)} autoComplete={tab === 'signin' ? 'current-password' : 'new-password'} className={inputClass} /></label>
+            {tab === 'register' && <>{clubSelect}<p className="text-xs text-slate-500">New accounts need admin approval. Your administrator assigns your role.</p></>}
+            <button disabled={busy || (tab === 'register' && !clubId)} className="w-full rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Please wait…' : tab === 'signin' ? 'Sign in' : 'Create account & request approval'}</button>
+          </form>
+        </>}
       </div>
     </div>
-  );
+  </div>;
 };

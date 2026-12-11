@@ -1,0 +1,166 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { collection, doc } from 'firebase/firestore';
+import { BookOpenCheck, Plus, Upload, Download, Printer, X, Pencil } from 'lucide-react';
+import { db } from '../firebase';
+import { useClub } from '../context/ClubContext';
+import { useGradebook } from '../hooks/useGradebook';
+import type { GradingStudent, GradingMeeting, GradingAssessment, GradingImport, Quarter } from '../types/grading';
+import { ASSESSMENT_FIELDS, ASSESSMENT_LABELS } from '../types/grading';
+import { assessmentId, attendancePoints, emptyAssessment, gradingTotals, meetingId, nullableScore, normalizeStudentName, validDate, validSchoolYear } from '../utils/grading';
+
+const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-900';
+const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-blue-950 hover:bg-slate-50 disabled:opacity-50';
+const quarters = [1, 2, 3, 4] as const;
+const displayScore = (value: number | null | undefined) => value === null || value === undefined ? '—' : Number(value.toFixed(2));
+
+function StudentEditor({ student, quarter, savedMeetings, savedAssessment, knownDates, onClose, onSave }: {
+  student: GradingStudent; quarter: Quarter; savedMeetings: GradingMeeting[]; savedAssessment?: GradingAssessment;
+  knownDates: { date: string; uniformMax: 70 | 80 }[]; onClose: () => void;
+  onSave: (student: GradingStudent, entries: GradingMeeting[], assessment: GradingAssessment) => Promise<void>;
+}) {
+  const { members } = useClub();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [profile, setProfile] = useState(student);
+  const [entries, setEntries] = useState<GradingMeeting[]>(() => knownDates.map(item => savedMeetings.find(meeting => meeting.date === item.date) ?? { id: meetingId(student.id, quarter, item.date), orgId: student.orgId, clubId: student.clubId, studentId: student.id, quarter, date: item.date, attendance: '', uniformScore: null, uniformMax: item.uniformMax }));
+  const [assessment, setAssessment] = useState(savedAssessment ?? emptyAssessment(student, quarter));
+  const [newDate, setNewDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const totals = gradingTotals(entries);
+  const addMeeting = () => {
+    if (!validDate(newDate)) { setError('Choose a valid meeting date.'); return; }
+    if (entries.some(item => item.date === newDate)) { setError('That meeting date is already listed.'); return; }
+    if (entries.length >= 60) { setError('A quarter can contain up to 60 meetings.'); return; }
+    setEntries(previous => [...previous, { id: meetingId(student.id, quarter, newDate), orgId: student.orgId, clubId: student.clubId, studentId: student.id, quarter, date: newDate, attendance: '' as const, uniformScore: null, uniformMax: 70 as const }].sort((a, b) => a.date.localeCompare(b.date)));
+    setNewDate(''); setError('');
+  };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault(); if (busy) return; setBusy(true); setError('');
+    try { await onSave(profile, entries, assessment); onClose(); }
+    catch (error) { setError(error instanceof Error ? error.message : 'Grades could not be saved.'); }
+    finally { setBusy(false); }
+  };
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} className="m-auto max-h-[92vh] w-[calc(100%_-_2rem)] max-w-4xl overflow-y-auto rounded-2xl border-0 p-0 shadow-2xl backdrop:bg-slate-950/70">
+    <div className="flex items-center justify-between bg-blue-950 px-6 py-4 text-white"><div><h2 className="font-bold">Student record · Quarter {quarter}</h2><p className="mt-1 text-xs text-blue-200">{student.schoolYear} · Blank marks mean unrecorded</p></div><button type="button" aria-label="Close student record" disabled={busy} onClick={onClose}><X className="h-5 w-5" /></button></div>
+    <form onSubmit={save} className="space-y-6 p-6">
+      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      <fieldset disabled={busy} className="space-y-6 disabled:opacity-60">
+        <div className="grid gap-4 sm:grid-cols-4">
+          <label className="text-xs font-semibold text-slate-700">Student name *<input required maxLength={120} className={inputClass} value={profile.displayName} onChange={event => setProfile({ ...profile, displayName: event.target.value })} /></label>
+          <label className="text-xs font-semibold text-slate-700">Roster number<input maxLength={120} className={inputClass} value={profile.rosterNumber} onChange={event => setProfile({ ...profile, rosterNumber: event.target.value })} /></label>
+          <label className="text-xs font-semibold text-slate-700">School grade *<input required maxLength={120} placeholder="e.g. 4" className={inputClass} value={profile.schoolGrade} onChange={event => setProfile({ ...profile, schoolGrade: event.target.value })} /></label>
+          <label className="text-xs font-semibold text-slate-700">Section / group *<input required maxLength={120} placeholder="e.g. Amethyst" className={inputClass} value={profile.section} onChange={event => setProfile({ ...profile, section: event.target.value })} /></label>
+        </div>
+        <label className="block text-xs font-semibold text-slate-700">Link registered member (optional)<select className={inputClass} value={profile.memberId} onChange={event => {
+          const member = members.find(item => item.id === event.target.value);
+          setProfile(previous => ({ ...previous, memberId: event.target.value, ...(!previous.displayName && member ? { displayName: `${member.firstName} ${member.lastName}`, schoolGrade: member.schoolGrade ?? '', section: member.schoolSection ?? '' } : {}) }));
+        }}><option value="">Standalone student grading record</option>{members.filter(member => !member.clubId || member.clubId === student.clubId).map(member => <option key={member.id} value={member.id}>{member.firstName} {member.lastName} · {member.registrationNumber}</option>)}</select><span className="mt-1 block font-normal text-slate-500">A school grade is separate from Pathfinder classes such as Friend or Explorer.</span></label>
+        <section className="space-y-3"><h3 className="text-sm font-bold text-slate-900">Meeting attendance & uniform</h3><p className="text-xs text-slate-500">Present or Late earns 10 attendance points. Uniform is scored separately out of 70 or 80.</p>
+          <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="text-slate-500"><th className="p-2">Date</th><th className="p-2">Attendance</th><th className="p-2">Uniform</th><th className="p-2">Uniform maximum</th></tr></thead><tbody>{entries.map((entry, index) => <tr key={entry.id} className="border-t border-slate-100">
+            <td className="whitespace-nowrap p-2">{entry.date}</td><td className="p-2"><select aria-label={`Attendance ${entry.date}`} className={inputClass} value={entry.attendance} onChange={event => setEntries(previous => previous.map((item, i) => i === index ? { ...item, attendance: event.target.value as GradingMeeting['attendance'] } : item))}>{['', 'Present', 'Late', 'Absent', 'Excused'].map(status => <option key={status} value={status}>{status || 'Not recorded'}</option>)}</select></td>
+            <td className="p-2"><input type="number" step="any" min={0} max={entry.uniformMax} aria-label={`Uniform score ${entry.date}`} className={`${inputClass} min-w-24`} value={entry.uniformScore ?? ''} onChange={event => setEntries(previous => previous.map((item, i) => i === index ? { ...item, uniformScore: event.target.value === '' ? null : Number(event.target.value) } : item))} /></td>
+            <td className="p-2"><select aria-label={`Uniform maximum ${entry.date}`} className={inputClass} value={entry.uniformMax} onChange={event => setEntries(previous => previous.map((item, i) => i === index ? { ...item, uniformMax: Number(event.target.value) as 70 | 80 } : item))}><option>70</option><option>80</option></select></td>
+          </tr>)}</tbody></table></div>
+          {!entries.length && <p className="text-xs text-slate-500">No meetings recorded for this quarter.</p>}
+          <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-semibold text-slate-700">New meeting date<input type="date" className={inputClass} value={newDate} onChange={event => setNewDate(event.target.value)} /></label><button type="button" className={buttonClass} onClick={addMeeting}><Plus className="h-4 w-4" />Add meeting</button></div>
+          <p className="text-xs font-semibold text-blue-900">Attendance total: {totals.attendance} · Uniform total: {totals.uniform}</p>
+        </section>
+        <section className="space-y-3"><h3 className="text-sm font-bold text-slate-900">Individual assessments · out of 100</h3><div className="grid gap-3 sm:grid-cols-2">{ASSESSMENT_FIELDS.map(field => <label key={field} className="text-xs font-semibold text-slate-700">{ASSESSMENT_LABELS[field]}<input type="number" step="any" min={0} max={100} className={inputClass} value={assessment[field] ?? ''} onChange={event => setAssessment({ ...assessment, [field]: event.target.value === '' ? null : Number(event.target.value) })} /></label>)}</div></section>
+      </fieldset>
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><button type="button" disabled={busy} className={buttonClass} onClick={onClose}>Cancel</button><button type="submit" disabled={busy} className="rounded-lg bg-blue-900 px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save student & grades'}</button></div>
+    </form>
+  </dialog>;
+}
+
+export const StudentGradesPage: React.FC = () => {
+  const { currentOrgId, currentOrg, clubs, currentClubId } = useClub();
+  const [clubId, setClubId] = useState(currentClubId || clubs[0]?.id || '');
+  const [schoolYear, setSchoolYear] = useState('2026-27');
+  const [quarter, setQuarter] = useState<Quarter>(1);
+  const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [editor, setEditor] = useState<GradingStudent | null>(null);
+  const [preview, setPreview] = useState<GradingImport | null>(null);
+  const [pledgeQuarter, setPledgeQuarter] = useState<Quarter>(2);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const gradebook = useGradebook(clubId);
+  useEffect(() => { setEditor(null); setPreview(null); setFilter(''); setError(''); setMessage(''); }, [clubId, schoolYear, quarter]);
+  useEffect(() => { if (!clubs.some(club => club.id === clubId)) setClubId(clubs[0]?.id ?? ''); }, [clubs, clubId]);
+  const roster = gradebook.students.filter(student => student.schoolYear === schoolYear);
+  const groups = [...new Set(roster.map(student => `${student.schoolGrade} · ${student.section}`))].sort();
+  const visible = roster.filter(student => (!filter || `${student.schoolGrade} · ${student.section}` === filter) && student.displayName.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.schoolGrade.localeCompare(b.schoolGrade, undefined, { numeric: true }) || a.section.localeCompare(b.section) || a.displayName.localeCompare(b.displayName));
+  const ids = new Set(roster.map(student => student.id));
+  const quarterMeetings = gradebook.meetings.filter(meeting => ids.has(meeting.studentId) && meeting.quarter === quarter);
+  const dates = [...new Set(quarterMeetings.map(meeting => meeting.date))].sort();
+  const club = clubs.find(item => item.id === clubId);
+  const quarterAssessments = gradebook.assessments.filter(assessment => ids.has(assessment.studentId) && assessment.quarter === quarter);
+  const canWork = gradebook.canManage && !gradebook.loading && !gradebook.error && validSchoolYear(schoolYear) && !busy;
+  async function save(student: GradingStudent, entries: GradingMeeting[], assessment: GradingAssessment) {
+    const trimmed = { ...student, displayName: student.displayName.trim(), schoolGrade: student.schoolGrade.trim(), section: student.section.trim() };
+    if (roster.some(item => item.id !== student.id && item.schoolGrade === trimmed.schoolGrade && normalizeStudentName(item.section) === normalizeStudentName(trimmed.section) && normalizeStudentName(item.displayName) === normalizeStudentName(trimmed.displayName) && item.rosterNumber === trimmed.rosterNumber)) throw new Error('A student with that name, grade, and section already exists.');
+    await gradebook.saveStudent(trimmed, entries, assessment); setMessage('Student grades saved.');
+  }
+  async function readFile(file?: File) {
+    if (!file) return; setBusy(true); setError(''); setMessage('');
+    try {
+      const { readGradingWorkbook } = await import('../utils/gradingWorkbook');
+      const data = await readGradingWorkbook(await file.arrayBuffer());
+      if (data.format === 'gradebook' && (data.schoolYear !== schoolYear || data.quarter !== quarter)) throw new Error(`This export belongs to ${data.schoolYear}, quarter ${data.quarter}. Select that school year and quarter before importing.`);
+      setPreview(data); setPledgeQuarter(data.format === 'gradebook' ? quarter : 2);
+    } catch (error) { setError(error instanceof Error ? error.message : 'The workbook could not be read.'); }
+    finally { setBusy(false); if (fileInput.current) fileInput.current.value = ''; }
+  }
+  async function confirmImport() {
+    if (!preview || !canWork) return; setBusy(true); setProgress(0); setError(''); setMessage('');
+    try {
+      const result = await gradebook.importWorkbook(preview, schoolYear, quarter, pledgeQuarter, setProgress);
+      setMessage(`Import complete: ${result.created} new records added; ${result.preserved} existing records preserved. Review incomplete marks before final reporting.`); setPreview(null);
+    } catch (error) { setError(`Import stopped. Some students may already be saved; retrying preserves existing records. ${error instanceof Error ? error.message : ''}`); }
+    finally { setBusy(false); }
+  }
+  async function exportWorkbook() {
+    setBusy(true); setError('');
+    try {
+      const { writeGradingWorkbook } = await import('../utils/gradingWorkbook');
+      const buffer = await writeGradingWorkbook(visible, quarterMeetings, quarterAssessments, schoolYear, quarter, club?.name ?? 'Club');
+      const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = `student-grades-${schoolYear}-Q${quarter}.xlsx`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { setError('The Excel export could not be generated. Please try again.'); }
+    finally { setBusy(false); }
+  }
+  return <div className="student-gradebook-report mx-auto max-w-[1600px] space-y-5 px-4 py-8 sm:px-6 lg:px-8 print:max-w-none print:px-0">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-5"><div><h1 className="flex items-center gap-2 text-2xl font-extrabold text-slate-900"><BookOpenCheck className="h-6 w-6 text-blue-900" />Student Grades</h1><p className="mt-1 text-xs text-slate-500">{currentOrg.churchName} · {club?.name} · {schoolYear} · Quarter {quarter}</p></div><div className="flex flex-wrap gap-2 print:hidden">
+      <button disabled={!canWork} className={buttonClass} onClick={() => setEditor({ id: doc(collection(db, 'gradingStudents')).id, orgId: currentOrgId, clubId, schoolYear, displayName: '', rosterNumber: '', schoolGrade: '', section: '', memberId: '' })}><Plus className="h-4 w-4" />Add student</button>
+      <button disabled={!canWork} className={buttonClass} onClick={() => fileInput.current?.click()}><Upload className="h-4 w-4" />Import Excel</button><input ref={fileInput} type="file" accept=".xlsx" className="hidden" onChange={event => void readFile(event.target.files?.[0])} />
+      <button disabled={!canWork || !visible.length} className={buttonClass} onClick={() => void exportWorkbook()}><Download className="h-4 w-4" />Export Excel</button><button disabled={!canWork || !visible.length} className={buttonClass} onClick={() => window.print()}><Printer className="h-4 w-4" />Print</button>
+    </div></div>
+    <fieldset disabled={busy} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-5 print:hidden">
+      <label className="text-xs font-semibold text-slate-700">Club<select aria-label="Grading club" className={inputClass} value={clubId} onChange={event => setClubId(event.target.value)}>{clubs.map(club => <option key={club.id} value={club.id}>{club.name}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-700">School year<input className={inputClass} pattern="[0-9]{4}-[0-9]{2}" placeholder="2026-27" value={schoolYear} onChange={event => setSchoolYear(event.target.value)} /></label>
+      <label className="text-xs font-semibold text-slate-700">Quarter<select aria-label="Quarter" className={inputClass} value={quarter} onChange={event => setQuarter(Number(event.target.value) as Quarter)}>{quarters.map(value => <option key={value} value={value}>Quarter {value}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-700">Grade / section<select aria-label="Grade and section" className={inputClass} value={filter} onChange={event => setFilter(event.target.value)}><option value="">All grades & sections</option>{groups.map(group => <option key={group}>{group}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-700">Search student<input type="search" className={inputClass} value={search} onChange={event => setSearch(event.target.value)} /></label>
+    </fieldset>
+    {!validSchoolYear(schoolYear) && <p role="alert" className="text-sm text-amber-800">Use a consecutive school year such as 2026-27.</p>}
+    {(error || gradebook.error) && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{error || gradebook.error}</p>}
+    {message && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900 print:hidden">{message}</p>}
+    {busy && <p role="status" className="text-sm text-blue-900">{preview ? `Importing: ${progress} of ${preview.students.length} students processed…` : 'Working…'}</p>}
+    {preview && <section className="space-y-4 rounded-xl border border-blue-200 bg-blue-50 p-5 print:hidden"><h2 className="font-bold text-blue-950">Review Excel import</h2><p className="text-sm text-blue-950">{preview.students.length} students from {new Set(preview.students.map(student => `${student.schoolGrade} ${student.section}`)).size} groups → {club?.name}, {schoolYear}, Quarter {quarter}.</p><p className="text-xs text-slate-600">New grading records will be added. Existing records will be preserved. Importing does not create membership registrations or change event scores.</p>
+      <label className="block max-w-xs text-xs font-semibold text-slate-700">Quarter for Pledge & Law scores<select disabled={busy || preview.format === 'gradebook'} className={inputClass} value={pledgeQuarter} onChange={event => setPledgeQuarter(Number(event.target.value) as Quarter)}>{quarters.map(value => <option key={value} value={value}>Quarter {value}</option>)}</select></label>
+      <details className="text-xs text-slate-700"><summary className="cursor-pointer font-semibold">{preview.warnings.length} import warnings</summary><ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">{preview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>
+      <div className="max-h-48 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th className="p-2">Student</th><th className="p-2">Grade / section</th><th className="p-2">Meetings</th></tr></thead><tbody>{preview.students.map((student, index) => <tr key={index} className="border-t border-blue-100"><td className="p-2">{student.displayName}{student.rosterNumber && <span className="ml-2 text-[10px] font-normal text-slate-400">#{student.rosterNumber}</span>}</td><td className="p-2">{student.schoolGrade} · {student.section}</td><td className="p-2">{student.meetings.length}</td></tr>)}</tbody></table></div>
+      <div className="flex gap-2"><button disabled={!canWork} onClick={() => void confirmImport()} className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm import</button><button disabled={busy} className={buttonClass} onClick={() => setPreview(null)}>Cancel</button></div>
+    </section>}
+    <p className="text-xs text-slate-500">Attendance and uniform marks are separate. “—” means unrecorded. Assessments are out of 100. Final weighted grades await an agreed grading policy.</p>
+    {gradebook.loading ? <p role="status" className="p-8 text-center text-sm text-slate-500">Loading student grades…</p> : !gradebook.canManage ? <p className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Choose a club you are assigned to, or contact a Super Admin for grading access.</p> : <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full whitespace-nowrap text-left text-xs"><caption className="p-4 text-left font-semibold text-slate-600">{visible.length} students · {dates.length} meeting dates</caption><thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="sticky left-0 bg-slate-50 p-3">Student</th><th className="p-3">Grade / section</th>{dates.map(date => <th key={date} className="p-3">{date}<span className="block font-normal normal-case">Attendance / uniform</span></th>)}<th className="p-3">Attendance total</th><th className="p-3">Uniform total</th>{ASSESSMENT_FIELDS.map(field => <th key={field} className="p-3">{ASSESSMENT_LABELS[field]}</th>)}<th className="p-3 print:hidden">Edit</th></tr></thead><tbody className="divide-y divide-slate-100">{visible.map(student => {
+      const own = quarterMeetings.filter(meeting => meeting.studentId === student.id), totals = gradingTotals(own), assessment = quarterAssessments.find(item => item.studentId === student.id);
+      return <tr key={student.id}><td className="sticky left-0 bg-white p-3 font-bold text-slate-900"><a href={`#student-${student.id}`} className="text-blue-900 hover:underline" onClick={event => { event.preventDefault(); if (canWork) setEditor(student); }}>{student.displayName}</a>{student.rosterNumber && <span className="ml-2 text-[10px] font-normal text-slate-400">#{student.rosterNumber}</span>}</td><td className="p-3">{student.schoolGrade} · {student.section}</td>{dates.map(date => { const meeting = own.find(item => item.date === date); return <td className="p-3" key={date}>{meeting ? `${displayScore(attendancePoints(meeting.attendance))} / ${displayScore(meeting.uniformScore)}` : '— / —'}{meeting?.attendance === 'Absent' && <span className="ml-1 text-rose-600">Absent</span>}{meeting?.attendance === 'Excused' && <span className="ml-1 text-slate-500">Excused</span>}</td>; })}<td className="p-3 font-semibold">{totals.attendanceRecorded ? displayScore(totals.attendance) : '—'}</td><td className="p-3 font-semibold">{totals.uniformRecorded ? displayScore(totals.uniform) : '—'}</td>{ASSESSMENT_FIELDS.map(field => <td key={field} className="p-3">{displayScore(assessment?.[field])}</td>)}<td className="p-3 print:hidden"><button disabled={!canWork} className={buttonClass} aria-label={`Edit grades for ${student.displayName}`} onClick={() => setEditor(student)}><Pencil className="h-3.5 w-3.5" />Edit</button></td></tr>;
+    })}</tbody></table>{!visible.length && <p className="p-10 text-center text-sm text-slate-500">No student grading records for this selection. Add a student or import your Excel workbook.</p>}</div>}
+    {editor && <StudentEditor key={`${editor.id}-${quarter}`} student={editor} quarter={quarter} savedMeetings={quarterMeetings.filter(meeting => meeting.studentId === editor.id)} savedAssessment={quarterAssessments.find(item => item.studentId === editor.id)} knownDates={dates.map(date => ({ date, uniformMax: quarterMeetings.find(meeting => meeting.date === date)?.uniformMax ?? 70 }))} onClose={() => setEditor(null)} onSave={save} />}
+  </div>;
+};

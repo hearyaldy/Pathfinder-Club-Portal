@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AuthUser } from '../types/club';
 import { INITIAL_ORGANIZATIONS } from '../data/seedData.ts';
-import { assertCanDeleteUser, userProfileUpdate } from './userProfile.ts';
+import { hasApprovedAccess, assertCanDeleteUser, userProfileUpdate } from './userProfile.ts';
 
 const admin: AuthUser = { id: 'admin', name: 'Admin', email: 'admin@example.com', orgId: 'org-grace', role: 'Super Admin' };
 const user: AuthUser = { ...admin, id: 'director', name: 'Director', email: 'director@example.com', role: 'Club Director' };
@@ -38,7 +38,36 @@ test('the last Super Admin cannot be demoted or deleted, including by another ac
   assert.throws(() => assertCanDeleteUser(admin, admin, accounts), { code: 'last-admin' });
   const anotherAdmin = { ...admin, id: 'admin-2' };
   const users = [...accounts, anotherAdmin];
-  assert.equal(check(admin, admin, { role: 'Club Director' }, users).role, 'Club Director');
+  assert.equal(check(anotherAdmin, admin, { role: 'Club Director' }, users).role, 'Club Director');
+  assert.throws(() => check(admin, admin, { role: 'Club Director' }, users), { code: 'invalid-user' });
   assert.doesNotThrow(() => assertCanDeleteUser(anotherAdmin, admin, users));
   assert.throws(() => assertCanDeleteUser(user, admin, users), { code: 'permission-denied' });
+});
+
+
+test('pending and rejected accounts cannot act as administrators', () => {
+  for (const accountStatus of ['Pending', 'Rejected'] as const) {
+    const actor = { ...admin, accountStatus };
+    assert.equal(hasApprovedAccess(actor), false);
+    assert.throws(() => check(actor, user, { role: 'Super Admin' }), { code: 'permission-denied' });
+    assert.throws(() => assertCanDeleteUser(actor, user, accounts), { code: 'permission-denied' });
+  }
+  assert.equal(hasApprovedAccess(admin), true);
+  assert.equal(hasApprovedAccess({ ...user, accountStatus: 'Approved' }), true);
+  assert.equal(hasApprovedAccess(null), false);
+});
+
+test('only admins can change approval and club; approving requires a club in the assigned church', () => {
+  const pending = { ...user, accountStatus: 'Pending' as const, clubId: 'club-test' };
+  const clubs = [{ id: 'club-test', orgId: user.orgId }] as import('../types/club').ClubEntity[];
+  const update = (actor: AuthUser, changes: Partial<AuthUser>) => userProfileUpdate(actor, pending, changes, accounts, INITIAL_ORGANIZATIONS, clubs);
+  assert.deepEqual(update(admin, { role: 'Unit Counselor', accountStatus: 'Approved' }), { role: 'Unit Counselor', accountStatus: 'Approved' });
+  assert.throws(() => update(pending, { accountStatus: 'Approved' }), { code: 'permission-denied' });
+  assert.throws(() => update(pending, { clubId: 'club-test' }), { code: 'permission-denied' });
+  assert.throws(() => update(admin, { accountStatus: 'Invalid' as never }), { code: 'invalid-user' });
+  assert.throws(() => update(admin, { clubId: 'missing', accountStatus: 'Approved' }), { code: 'invalid-user' });
+  assert.throws(() => update(admin, { orgId: 'org-berean', accountStatus: 'Approved' }), { code: 'invalid-user' });
+  assert.throws(() => userProfileUpdate(admin, { ...pending, clubId: undefined }, { accountStatus: 'Approved' }, accounts, INITIAL_ORGANIZATIONS, clubs), { code: 'invalid-user' });
+  assert.deepEqual(update(admin, { accountStatus: 'Rejected' }), { accountStatus: 'Rejected' });
+  assert.throws(() => check(admin, admin, { accountStatus: 'Rejected' }), { code: 'invalid-user' });
 });

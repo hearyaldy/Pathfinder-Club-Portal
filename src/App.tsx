@@ -17,16 +17,17 @@ import { MemberHub } from './components/MemberHub';
 import { SuperAdminPage } from './components/SuperAdminPage';
 import { ReportPage } from './components/ReportPage';
 import { UserDetailPage } from './components/UserDetailPage';
+import { StudentGradesPage } from './components/StudentGradesPage';
 import { MemberDetailPage } from './components/MemberDetailPage';
 import { Member } from './types/club';
 import { Compass, ShieldCheck, MapPin } from 'lucide-react';
 
 const AppContent: React.FC = () => {
-  const { currentOrg, currentClub, currentUser, distanceToCurrentChurch, geoSettings } = useClub();
+  const { currentOrg, currentClub, currentUser, canAccessLeadership, sessionProfile, signedInUser, profileLoading, profileError, distanceToCurrentChurch, geoSettings } = useClub();
 
   // If user is logged in, start on attendance; if guest, start on public church welcome portal
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => 
-    currentUser ? 'attendance' : 'guest-home'
+    canAccessLeadership ? 'attendance' : 'guest-home'
   );
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -44,14 +45,14 @@ const AppContent: React.FC = () => {
 
   // Safety Auto-Redirect: If user signs out while on a protected tab, instantly switch to public guest view
   useEffect(() => {
-    if (!currentUser && ['attendance', 'admin', 'directory', 'settings', 'super-admin', 'reports', 'member-detail', 'user-profile', 'user-detail'].includes(activeTab)) {
+    if ((!canAccessLeadership && ['attendance', 'admin', 'directory', 'settings', 'reports', 'member-detail', 'student-grades'].includes(activeTab)) || (!currentUser && ['user-profile', 'user-detail'].includes(activeTab))) {
       setActiveTab('guest-home');
     }
     if (activeTab === 'user-detail' && currentUser?.role !== 'Super Admin') setActiveTab(currentUser ? 'user-profile' : 'guest-home');
     if (activeTab === 'super-admin' && currentUser?.role !== 'Super Admin') {
       setActiveTab('guest-home');
     }
-  }, [currentUser, activeTab]);
+  }, [currentUser, canAccessLeadership, activeTab]);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 antialiased selection:bg-amber-200 selection:text-blue-950">
@@ -64,6 +65,10 @@ const AppContent: React.FC = () => {
         onOpenGeofenceModal={() => setIsGeofenceModalOpen(true)}
       />
 
+      {signedInUser && !currentUser && <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-950" role="status">
+        {profileLoading ? 'Loading your account…' : profileError || (sessionProfile?.accountStatus === 'Pending' ? 'Your club access is waiting for admin approval.' : sessionProfile?.accountStatus === 'Rejected' ? 'Your access request was declined. Contact a Super Admin.' : 'Select your club to complete your access request.')}
+        <button onClick={() => setIsAuthModalOpen(true)} className="ml-3 font-bold underline">View account</button>
+      </div>}
       {/* Main View Port */}
       <main className="flex-1 pb-16">
         {/* 1. Public Guest Welcome Portal */}
@@ -80,7 +85,7 @@ const AppContent: React.FC = () => {
 
         {/* 2. Live Attendance (Protected) */}
         {activeTab === 'attendance' && (
-          currentUser ? (
+          canAccessLeadership ? (
             <LiveAttendance
               onOpenQrScanner={() => setIsQrScannerOpen(true)}
               onViewMemberPass={(member) => setSelectedPassMember(member)}
@@ -97,7 +102,7 @@ const AppContent: React.FC = () => {
 
         {/* 3. Church Leadership Review Queue (Protected) */}
         {activeTab === 'admin' && (
-          currentUser ? (
+          canAccessLeadership ? (
             <ChurchAdminDashboard />
           ) : (
             <AccessRestricted
@@ -127,7 +132,7 @@ const AppContent: React.FC = () => {
 
         {/* 6. Member Directory & Medical Roster (Protected) */}
         {activeTab === 'directory' && (
-          currentUser ? (
+          canAccessLeadership ? (
             <MemberDirectory
               onSelectMemberPass={(member) => setSelectedPassMember(member)}
               onGoToRegister={() => setActiveTab('register')}
@@ -151,7 +156,7 @@ const AppContent: React.FC = () => {
 
         {/* 8. Administrative Hierarchy & Settings (Protected) */}
         {activeTab === 'settings' && (
-          currentUser ? (
+          canAccessLeadership ? (
             <SettingsPage />
           ) : (
             <AccessRestricted
@@ -162,9 +167,11 @@ const AppContent: React.FC = () => {
           )
         )}
 
+        {activeTab === 'student-grades' && (canAccessLeadership ? <StudentGradesPage key={currentOrg.id} /> : <AccessRestricted pageName="Student Grades" onOpenAuthModal={() => setIsAuthModalOpen(true)} onGoToGuestHome={() => setActiveTab('guest-home')} />)}
+
         {/* 9. Statistics Report (Protected) */}
         {activeTab === 'reports' && (
-          currentUser ? (
+          canAccessLeadership ? (
             <ReportPage />
           ) : (
             <AccessRestricted
@@ -177,7 +184,7 @@ const AppContent: React.FC = () => {
 
         {/* 10. Member Detail Page (Protected) */}
         {activeTab === 'member-detail' && (
-          currentUser && viewingMemberId ? (
+          canAccessLeadership && viewingMemberId ? (
             <MemberDetailPage memberId={viewingMemberId} onBack={() => setActiveTab(memberDetailReturnTab)} />
           ) : (
             <AccessRestricted

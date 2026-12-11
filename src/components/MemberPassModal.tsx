@@ -10,6 +10,7 @@ import {
   CheckCircle2, 
   Sparkles 
 } from 'lucide-react';
+import { useClub } from '../context/ClubContext';
 import { Member } from '../types/club';
 
 interface MemberPassModalProps {
@@ -21,6 +22,7 @@ export const MemberPassModal: React.FC<MemberPassModalProps> = ({
   member, 
   onClose 
 }) => {
+  const { organizations } = useClub();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   useEffect(() => {
@@ -103,7 +105,7 @@ export const MemberPassModal: React.FC<MemberPassModalProps> = ({
                     <h3 className="font-extrabold text-xs uppercase tracking-wider text-amber-300">
                       {isAdventurer ? 'Adventurer Club' : isStaff ? 'Staff & Leadership' : 'Pathfinder Club'}
                     </h3>
-                    <p className="text-[10px] text-blue-200">Grace Seventh-day Adventist Church</p>
+                    <p className="text-[10px] text-blue-200">{organizations.find(org => org.id === member.orgId)?.churchName ?? 'Club membership'}</p>
                   </div>
                 </div>
                 <div className="text-right">

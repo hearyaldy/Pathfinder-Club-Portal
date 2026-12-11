@@ -1092,13 +1092,13 @@ export const SettingsPage: React.FC = () => {
               </h4>
               <ul className="list-disc pl-5 space-y-1 text-slate-600">
                 <li>
-                  <strong>Church Boundary (Multi-Tenant Isolation):</strong> Youth registered at <em>Grace SDA Church</em> never leak into <em>Berean SDA Church</em>'s review queue or live attendance roster. Each congregation maintains their own private roster.
+                  <strong>Church Boundary (Multi-Tenant Isolation):</strong> Member review queues and attendance rosters are organized by the selected church.
                 </li>
                 <li>
                   <strong>Medical Privacy (Need-to-Know Rule):</strong> Confidential medical alerts (asthma, bee sting allergies, prescription meds) are only accessible to the Club Director, Club Nurse, and the youth's immediate Unit Counselor during camping trips.
                 </li>
                 <li>
-                  <strong>Rollup Summaries for Leaders:</strong> Higher tiers (District Coordinators and Conference Directors) see statistical counts (e.g. "Grace SDA: 18 youth, 16 approved, 90% attendance") without needing to browse individual parents' home addresses.
+                  <strong>Rollup Summaries for Leaders:</strong> Higher tiers (District Coordinators and Conference Directors) see membership, approval, and attendance totals without needing to browse individual parents' home addresses.
                 </li>
               </ul>
             </div>
@@ -1133,7 +1133,7 @@ export const SettingsPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-purple-200 text-[10px] text-purple-900 font-semibold">
-                  Youth Director: Dr. Angela Vance
+                  Mission youth leadership
                 </div>
               </div>
 
@@ -1149,7 +1149,7 @@ export const SettingsPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-amber-200 text-[10px] text-amber-900 font-semibold">
-                  Coordinator: Elder Samuel Vance
+                  District coordination team
                 </div>
               </div>
 
@@ -1482,7 +1482,7 @@ export const SettingsPage: React.FC = () => {
               </h2>
             </div>
             <span className="text-xs text-slate-500">
-              Coordinating Officer: <strong>Elder Samuel Vance</strong>
+              District: <strong>{currentOrg.districtName}</strong>
             </span>
           </div>
 
@@ -1561,7 +1561,7 @@ export const SettingsPage: React.FC = () => {
             <div>
               <h2 className="text-lg font-bold text-slate-900">Authorized Leaders & Counselors</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Staff members authorized to approve applications, take attendance, and conduct unit activities.
+                {currentUser?.role === 'Super Admin' ? 'Approved staff members authorized to approve applications, take attendance, and conduct unit activities.' : 'Your leadership profile. The full account directory is available to Super Admins.'}
               </p>
             </div>
           </div>
@@ -1578,7 +1578,7 @@ export const SettingsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {staffUsers.map((user) => {
+                {(currentUser?.role === 'Super Admin' ? staffUsers : currentUser ? [currentUser] : []).filter(user => (user.accountStatus === undefined || user.accountStatus === 'Approved') && user.role !== 'Parent / Member').map((user) => {
                   const org = organizations.find(o => o.id === user.orgId);
                   return (
                     <tr key={user.id} className="hover:bg-slate-50/60">
@@ -1589,7 +1589,7 @@ export const SettingsPage: React.FC = () => {
                         <span className="font-semibold text-blue-900">{user.role}</span>
                       </td>
                       <td className="py-3 px-4 text-slate-700">
-                        {user.role.includes('Mission') ? 'Cascade Conference' : org?.churchName}
+                        {user.role.includes('Mission') ? org?.missionName : org?.churchName}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
                         <div>{user.email}</div>
@@ -1770,7 +1770,7 @@ export const SettingsPage: React.FC = () => {
                   required
                   value={newClubEntityName}
                   onChange={(e) => setNewClubEntityName(e.target.value)}
-                  placeholder="e.g. Grace Wolverines Pathfinder Club"
+                  placeholder="Enter club name"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-medium"
                 />
               </div>
@@ -1813,7 +1813,7 @@ export const SettingsPage: React.FC = () => {
                     required
                     value={newClubDirector}
                     onChange={(e) => setNewClubDirector(e.target.value)}
-                    placeholder="e.g. Isaac Chen, MG"
+                    placeholder="Club director name"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-medium"
                   />
                 </div>
@@ -2115,7 +2115,7 @@ export const SettingsPage: React.FC = () => {
                     required
                     value={newCounselorName}
                     onChange={(e) => setNewCounselorName(e.target.value)}
-                    placeholder="e.g. Elder Samuel Vance, MG"
+                    placeholder="Unit counselor name"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-medium"
                   />
                 </div>

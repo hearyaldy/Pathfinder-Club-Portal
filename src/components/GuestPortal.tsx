@@ -235,7 +235,7 @@ export const GuestPortal: React.FC<GuestPortalProps> = ({
                 type="text"
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder="e.g. PF-GRA-101, Josiah Vance, or (555) 234-8901"
+                placeholder="Registration code, full name, or parent phone number"
                 className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-medium"
               />
             </div>

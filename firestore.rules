@@ -1,51 +1,59 @@
 rules_version = '2';
 
-// v1 rules. The existing app is a public club portal: guests can look up their
-// own membership pass, self check-in via QR at the door, browse the calendar,
-// and register a new youth member — none of that required login before, and
-// none of it should start requiring login now. The two real upgrades in this
-// pass are: (1) leaders need an actual password instead of picking a name
-// from a list, and (2) a public registration can't grant itself Approved
-// status. Finer-grained protection of medical/contact data is planned
-// separately (see the Firebase migration plan) and isn't a v1 blocker.
+// Public guest registration, calendar, passes and QR check-in remain available.
+// New leadership accounts require Super Admin approval. Legacy profiles without
+// accountStatus retain access; only administrators may change access fields.
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function approvedProfile(profile) {
+      return profile.get('accountStatus', 'Approved') == 'Approved';
+    }
+
+    function isApprovedLeader() {
+      return request.auth != null
+        && approvedProfile(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in [
+          'Super Admin', 'Mission Youth Director', 'District Coordinator',
+          'Church Pastor', 'Club Director', 'Club Secretary', 'Unit Counselor'
+        ];
+    }
+
     function isSuperAdmin() {
-      return request.auth != null &&
+      return isApprovedLeader() &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Super Admin';
     }
 
     match /organizations/{orgId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isApprovedLeader();
     }
 
     match /clubs/{clubId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isApprovedLeader();
     }
 
     match /divisions/{divisionId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isApprovedLeader();
     }
 
     match /units/{unitId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isApprovedLeader();
     }
 
     match /events/{eventId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isApprovedLeader();
     }
 
     match /members/{memberId} {
       allow read: if true;
       // Public self-registration, but a client can't set itself Approved.
       allow create: if request.resource.data.registrationStatus == 'Pending Review';
-      allow update, delete: if request.auth != null;
+      allow update, delete: if isApprovedLeader();
     }
 
     // Public read/write: self check-in via QR pass is an unauthenticated
@@ -58,7 +66,7 @@ service cloud.firestore {
     // BEGIN scoring rules
     function canManageScores(orgId) {
       let profile = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-      return request.auth != null && profile.role in [
+      return request.auth != null && approvedProfile(profile) && profile.role in [
         'Super Admin', 'Mission Youth Director', 'District Coordinator',
         'Church Pastor', 'Club Director', 'Club Secretary', 'Unit Counselor'
       ] && (profile.orgId == orgId || profile.role in ['Super Admin', 'Mission Youth Director', 'District Coordinator']);
@@ -148,12 +156,135 @@ service cloud.firestore {
       allow update, delete: if canManageScores(resource.data.orgId);
     }
 
+    // Academic grading is separate from the existing event evaluation rubric.
+    function canManageGrades(orgId, clubId) {
+      let profile = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return canManageScores(orgId)
+        && (profile.role in ['Super Admin', 'Mission Youth Director', 'District Coordinator']
+          || profile.get('clubId', clubId) == clubId);
+    }
+
+    function gradingClub(data) {
+      return exists(/databases/$(database)/documents/clubs/$(data.clubId))
+        && get(/databases/$(database)/documents/clubs/$(data.clubId)).data.orgId == data.orgId;
+    }
+
+    function boundedText(value) {
+      return value is string && value.size() > 0 && value.size() <= 120;
+    }
+
+    function validGradingStudent(data, studentId) {
+      return data.keys().hasAll(['id', 'orgId', 'clubId', 'schoolYear', 'displayName', 'rosterNumber', 'schoolGrade', 'section', 'memberId'])
+        && data.keys().hasOnly(['id', 'orgId', 'clubId', 'schoolYear', 'displayName', 'rosterNumber', 'schoolGrade', 'section', 'memberId'])
+        && data.id == studentId && gradingClub(data)
+        && data.schoolYear is string && data.schoolYear.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.rosterNumber is string && data.rosterNumber.size() <= 120
+        && boundedText(data.displayName) && boundedText(data.schoolGrade) && boundedText(data.section)
+        && data.memberId is string
+        && (data.memberId == '' || (exists(/databases/$(database)/documents/members/$(data.memberId))
+          && get(/databases/$(database)/documents/members/$(data.memberId)).data.orgId == data.orgId
+          && get(/databases/$(database)/documents/members/$(data.memberId)).data.get('clubId', data.clubId) == data.clubId));
+    }
+
+    function gradingStudentScope(data) {
+      let student = getAfter(/databases/$(database)/documents/gradingStudents/$(data.studentId)).data;
+      return student.orgId == data.orgId && student.clubId == data.clubId
+        && data.quarter is int && data.quarter >= 1 && data.quarter <= 4;
+    }
+
+    function nullableGrade(value, maximum) {
+      return value == null || (value is number && value >= 0 && value <= maximum);
+    }
+
+    function validGradingMeeting(data, entryId) {
+      return data.keys().hasAll(['id', 'orgId', 'clubId', 'studentId', 'quarter', 'date', 'attendance', 'uniformScore', 'uniformMax'])
+        && data.keys().hasOnly(['id', 'orgId', 'clubId', 'studentId', 'quarter', 'date', 'attendance', 'uniformScore', 'uniformMax'])
+        && gradingStudentScope(data)
+        && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.id == entryId && entryId == data.studentId + '_Q' + string(data.quarter) + '_' + data.date
+        && data.attendance in ['', 'Present', 'Late', 'Absent', 'Excused']
+        && data.uniformMax in [70, 80] && nullableGrade(data.uniformScore, data.uniformMax);
+    }
+
+    function validGradingAssessment(data, entryId) {
+      return data.keys().hasAll(['id', 'orgId', 'clubId', 'studentId', 'quarter', 'inductionScore', 'drillScore', 'marchingExamScore', 'pledgeLawScore'])
+        && data.keys().hasOnly(['id', 'orgId', 'clubId', 'studentId', 'quarter', 'inductionScore', 'drillScore', 'marchingExamScore', 'pledgeLawScore'])
+        && gradingStudentScope(data)
+        && data.id == entryId && entryId == data.studentId + '_Q' + string(data.quarter)
+        && nullableGrade(data.inductionScore, 100) && nullableGrade(data.drillScore, 100)
+        && nullableGrade(data.marchingExamScore, 100) && nullableGrade(data.pledgeLawScore, 100);
+    }
+
+    match /gradingStudents/{studentId} {
+      allow get: if (resource == null && isApprovedLeader()) || canManageGrades(resource.data.orgId, resource.data.clubId);
+      allow list: if canManageGrades(resource.data.orgId, resource.data.clubId);
+      allow create: if canManageGrades(request.resource.data.orgId, request.resource.data.clubId) && validGradingStudent(request.resource.data, studentId);
+      allow update: if canManageGrades(resource.data.orgId, resource.data.clubId)
+        && resource.data.orgId == request.resource.data.orgId && resource.data.clubId == request.resource.data.clubId
+        && resource.data.schoolYear == request.resource.data.schoolYear && validGradingStudent(request.resource.data, studentId);
+    }
+
+    match /gradingMeetings/{entryId} {
+      allow get: if (resource == null && isApprovedLeader()) || canManageGrades(resource.data.orgId, resource.data.clubId);
+      allow list: if canManageGrades(resource.data.orgId, resource.data.clubId);
+      allow create: if canManageGrades(request.resource.data.orgId, request.resource.data.clubId) && validGradingMeeting(request.resource.data, entryId);
+      allow update: if canManageGrades(resource.data.orgId, resource.data.clubId)
+        && resource.data.orgId == request.resource.data.orgId && resource.data.clubId == request.resource.data.clubId
+        && resource.data.studentId == request.resource.data.studentId && validGradingMeeting(request.resource.data, entryId);
+    }
+
+    match /gradingAssessments/{entryId} {
+      allow get: if (resource == null && isApprovedLeader()) || canManageGrades(resource.data.orgId, resource.data.clubId);
+      allow list: if canManageGrades(resource.data.orgId, resource.data.clubId);
+      allow create: if canManageGrades(request.resource.data.orgId, request.resource.data.clubId) && validGradingAssessment(request.resource.data, entryId);
+      allow update: if canManageGrades(resource.data.orgId, resource.data.clubId)
+        && resource.data.orgId == request.resource.data.orgId && resource.data.clubId == request.resource.data.clubId
+        && resource.data.studentId == request.resource.data.studentId && validGradingAssessment(request.resource.data, entryId);
+    }
+
+    function validRole(role) {
+      return role in ['Super Admin', 'Mission Youth Director', 'District Coordinator',
+        'Church Pastor', 'Club Director', 'Club Secretary', 'Unit Counselor', 'Parent / Member'];
+    }
+
+    function validClub(data) {
+      return data.get('clubId', '') is string
+        && exists(/databases/$(database)/documents/clubs/$(data.clubId))
+        && exists(/databases/$(database)/documents/organizations/$(data.orgId))
+        && get(/databases/$(database)/documents/clubs/$(data.clubId)).data.orgId == data.orgId;
+    }
+
     match /users/{uid} {
-      allow read: if request.auth != null;
-      // Leaders can create/edit their own profile; a Super Admin can manage anyone's.
-      allow create: if request.auth != null && request.auth.uid == uid;
-      allow update: if request.auth != null && (request.auth.uid == uid || isSuperAdmin());
-      allow delete: if isSuperAdmin();
+      allow get: if request.auth != null && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      // A new account can request membership, but cannot choose its own role or approval.
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasAll(['name', 'email', 'role', 'orgId', 'clubId', 'accountStatus'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'orgId', 'clubId', 'accountStatus'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'Parent / Member'
+        && request.resource.data.accountStatus == 'Pending'
+        && validClub(request.resource.data);
+
+      allow update: if request.auth != null && (
+        (request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0
+          && request.resource.data.get('phone', '') is string)
+        || (isSuperAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'role', 'orgId', 'clubId', 'investedMasterGuide', 'accountStatus'])
+          && validRole(request.resource.data.role)
+          && request.resource.data.get('accountStatus', 'Approved') in ['Pending', 'Approved', 'Rejected']
+          // Admins cannot revoke their own administrative access.
+          && (request.auth.uid != uid || (request.resource.data.role == 'Super Admin' && approvedProfile(request.resource.data)))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['clubId', 'orgId'])
+            || validClub(request.resource.data)
+            || (!resource.data.keys().hasAny(['clubId']) && !request.resource.data.keys().hasAny(['clubId'])
+              && exists(/databases/$(database)/documents/organizations/$(request.resource.data.orgId))))
+          && (!(request.resource.data.diff(resource.data).affectedKeys().hasAny(['accountStatus']) && approvedProfile(request.resource.data))
+            || validClub(request.resource.data))));
+      allow delete: if isSuperAdmin() && request.auth.uid != uid;
     }
   }
 }

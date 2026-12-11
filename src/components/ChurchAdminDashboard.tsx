@@ -96,6 +96,13 @@ export const ChurchAdminDashboard: React.FC = () => {
     }
   };
 
+  const approveAllPending = () => {
+    const pending = filteredMembers.filter(m => m.registrationStatus === 'Pending Review');
+    if (!pending.length) return;
+    if (!window.confirm(`Approve all ${pending.length} pending application${pending.length === 1 ? '' : 's'} currently shown?`)) return;
+    pending.forEach(member => updateMemberStatus(member.id, 'Approved', member.statusNotes));
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Page Title & Context */}
@@ -249,6 +256,23 @@ export const ChurchAdminDashboard: React.FC = () => {
             ))}
           </div>
         </div>
+
+        {/* Bulk approval, when the Pending Review tab has matches */}
+        {selectedStatusFilter === 'Pending Review' && filteredMembers.length > 0 && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2">
+            <p className="text-xs text-amber-900">
+              {filteredMembers.length} pending application{filteredMembers.length === 1 ? '' : 's'} match the current filters.
+            </p>
+            <button
+              type="button"
+              onClick={approveAllPending}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Approve All
+            </button>
+          </div>
+        )}
 
         {/* Search input */}
         <div className="relative">
@@ -571,7 +595,7 @@ export const ChurchAdminDashboard: React.FC = () => {
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-100">
                       <span className="text-slate-500">Home Address:</span>
-                      <span className="text-slate-800 text-right">{selectedMember.homeAddress || 'Springfield, OR'}</span>
+                      <span className="text-slate-800 text-right">{selectedMember.homeAddress || 'Not provided'}</span>
                     </div>
                   </div>
                 </div>

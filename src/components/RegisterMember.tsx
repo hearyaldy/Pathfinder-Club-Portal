@@ -49,7 +49,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
   const [parentPhone, setParentPhone] = useState('');
   const [parentEmail, setParentEmail] = useState('');
   const [homeAddress, setHomeAddress] = useState('');
-  const [churchAffiliation, setChurchAffiliation] = useState('Grace SDA Member');
+  const [churchAffiliation, setChurchAffiliation] = useState('Current Church Member');
 
   const [emergencyContact, setEmergencyContact] = useState('');
   const [emergencyRelation, setEmergencyRelation] = useState('Mother');
@@ -218,7 +218,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
             </div>
             <h2 className="text-xl font-bold tracking-tight">Registration Submitted Successfully!</h2>
             <p className="text-sm text-blue-200 mt-1">
-              Grace Seventh-day Adventist Church · Club Year 2026–2027
+              {currentOrg.churchName} · Club Year 2026–2027
             </p>
           </div>
 
@@ -329,7 +329,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
               Pathfinder & Adventurer Membership Registration
             </h1>
             <p className="text-sm text-blue-200 mt-2 leading-relaxed">
-              Register youth for character building, outdoor adventure, craft honors, and Christ-centered leadership training at Grace Seventh-day Adventist Church.
+              Register youth for character building, outdoor adventure, craft honors, and Christ-centered leadership training at {currentOrg.churchName}.
             </p>
           </div>
           <div className="hidden md:block relative h-full min-h-[180px]">
@@ -577,7 +577,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   required
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="e.g. Josiah"
+                  placeholder="First name"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
                 />
               </div>
@@ -591,7 +591,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   required
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
-                  placeholder="e.g. Vance"
+                  placeholder="Last name"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
                 />
               </div>
@@ -654,7 +654,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   required
                   value={parentName}
                   onChange={(e) => setParentName(e.target.value)}
-                  placeholder="e.g. Samuel & Rachel Vance"
+                  placeholder="Parent or guardian full name"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
                 />
               </div>
@@ -668,7 +668,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   required
                   value={parentPhone}
                   onChange={(e) => setParentPhone(e.target.value)}
-                  placeholder="(555) 234-8901"
+                  placeholder="Parent phone number"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-mono"
                 />
               </div>
@@ -683,7 +683,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   type="email"
                   value={parentEmail}
                   onChange={(e) => setParentEmail(e.target.value)}
-                  placeholder="samuel.vance@example.org"
+                  placeholder="parent@example.com"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
                 />
               </div>
@@ -697,7 +697,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   onChange={(e) => setChurchAffiliation(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
                 >
-                  <option value="Grace SDA Member">Grace Seventh-day Adventist Church (Member)</option>
+                  <option value="Current Church Member">{currentOrg.churchName} (Member)</option>
                   <option value="Other SDA Church">Other Seventh-day Adventist Church</option>
                   <option value="Friend of Church / Community">Community Guest / Friend of Church</option>
                 </select>
@@ -712,7 +712,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                 type="text"
                 value={homeAddress}
                 onChange={(e) => setHomeAddress(e.target.value)}
-                placeholder="742 Evergreen Terrace, Springfield, OR 97477"
+                placeholder="Street address, city, and postal code"
                 className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
               />
             </div>
@@ -739,7 +739,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   required
                   value={emergencyContact}
                   onChange={(e) => setEmergencyContact(e.target.value)}
-                  placeholder="e.g. Rachel Vance"
+                  placeholder="Emergency contact full name"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
                 />
               </div>
@@ -766,7 +766,7 @@ export const RegisterMember: React.FC<RegisterMemberProps> = ({
                   required
                   value={emergencyPhone}
                   onChange={(e) => setEmergencyPhone(e.target.value)}
-                  placeholder="(555) 234-8902"
+                  placeholder="Emergency phone number"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-900 focus:outline-hidden font-mono"
                 />
               </div>

@@ -70,12 +70,16 @@ export type UserRole =
 
 export const USER_ROLES: readonly UserRole[] = ['Super Admin', 'Mission Youth Director', 'District Coordinator', 'Church Pastor', 'Club Director', 'Club Secretary', 'Unit Counselor', 'Parent / Member'];
 
+export type AccountStatus = 'Pending' | 'Approved' | 'Rejected';
+
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
   role: UserRole;
   orgId: string;
+  clubId?: string;
+  accountStatus?: AccountStatus; // Existing profiles without a status retain their access.
   phone?: string;
   investedMasterGuide?: boolean;
 }
@@ -202,6 +206,9 @@ export interface Member {
   divisionId?: string; // Division within that club, if the unit belongs to one
   divisionName?: string;
   registrationNumber: string;
+  schoolGrade?: string;
+  schoolSection?: string;
+  schoolYear?: string;
   branch: ClubBranch;
   className: AdventurerClass | PathfinderClass | string;
   unitId?: string;
@@ -231,7 +238,7 @@ export interface Member {
 }
 
 export const MEMBER_DETAIL_FIELDS = [
-  'firstName', 'lastName', 'dateOfBirth', 'gender', 'className',
+  'firstName', 'lastName', 'dateOfBirth', 'gender', 'className', 'schoolGrade', 'schoolSection', 'schoolYear',
   'parentName', 'parentPhone', 'parentEmail', 'homeAddress',
   'emergencyContact', 'emergencyPhone', 'emergencyRelation',
   'medicalConditions', 'allergies', 'dietaryRestrictions', 'swimmingAbility', 'uniformSize',
