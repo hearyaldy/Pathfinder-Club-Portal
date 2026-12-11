@@ -52,6 +52,7 @@ import {
   calculateDrillScore,
   DrillCommandScores,
 } from '../utils/scoreUtils';
+import { syncMemberMeeting, syncUnitDrillAssessment } from '../utils/gradingSync';
 
 interface ClubContextType {
   // Geofencing & Location Scope
@@ -866,11 +867,15 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
       notes: notes !== undefined ? notes : existing?.notes,
     };
     setDoc(doc(db, 'attendance', recordId), record);
+    const event = events.find(e => e.id === eventId);
+    const member = members.find(m => m.id === memberId);
+    if (event) syncMemberMeeting(currentOrgId, member?.clubId, memberId, event.date, { attendance: status }).catch(err => console.error('Student Grades sync failed:', err));
   };
 
   const markBatchAttendance = (eventId: string, memberIds: string[], status: AttendanceStatus) => {
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const batch = writeBatch(db);
+    const batchEvent = events.find(e => e.id === eventId);
     memberIds.forEach(mId => {
       const recordId = `${eventId}_${mId}`;
       const existing = allAttendance.find(a => a.eventId === eventId && a.memberId === mId);
@@ -886,6 +891,12 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
       batch.set(doc(db, 'attendance', recordId), record);
     });
     batch.commit();
+    if (batchEvent) {
+      memberIds.forEach(mId => {
+        const member = members.find(m => m.id === mId);
+        syncMemberMeeting(currentOrgId, member?.clubId, mId, batchEvent.date, { attendance: status }).catch(err => console.error('Student Grades sync failed:', err));
+      });
+    }
   };
 
   const assertCanManageEvents = () => {
@@ -1010,6 +1021,11 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
       evaluatedAt: new Date().toISOString(),
     };
     await setDoc(doc(db, 'evaluations', recordId), record);
+    try {
+      await syncMemberMeeting(currentOrgId, member.clubId, member.id, event.date, {
+        attendance: attendanceRecord?.status ?? '', uniformScore: calculated.totalScore, uniformMax: calculated.maxScore as 70 | 80,
+      });
+    } catch (err) { console.error('Student Grades sync failed:', err); }
   };
 
   // Attendance points and event maximums follow the current roster and event type.
@@ -1086,6 +1102,11 @@ export const ClubProvider: React.FC<{ children: React.ReactNode }> = ({ children
       evaluatedAt: new Date().toISOString(),
     };
     await setDoc(ref, record);
+    try {
+      const drillPercentage = Math.round((calculated.totalScore / calculated.maxScore) * 100);
+      const unitMemberIds = members.filter(m => m.unitId === unitId).map(m => m.id);
+      await syncUnitDrillAssessment(currentOrgId, unit.clubId, unitMemberIds, event.date, drillPercentage);
+    } catch (err) { console.error('Student Grades sync failed:', err); }
   };
 
   const getUnitDrillEvaluationsForEvent = (eventId: string, unitId: string): UnitDrillEvaluation[] => {
