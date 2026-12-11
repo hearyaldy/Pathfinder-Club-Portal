@@ -16,14 +16,29 @@ export const MEMBER_UNIFORM_ITEMS = [
 export type UniformItemKey = (typeof MEMBER_UNIFORM_ITEMS)[number]['key'];
 export type UniformTicks = Record<UniformItemKey, boolean>;
 
+export const CAP_CORD_SASH_PATCHES_KEY: UniformItemKey = 'capCordSashPatchesPass';
+
+// Every uniform item, including Cap/Cord/Sash/Patches, is a flat 10 marks —
+// attendance is tracked and scored separately, never divided into these.
+export const UNIFORM_ITEM_SCORE = 10;
+
+export const MEMBER_REGULAR_UNIFORM_ITEMS = MEMBER_UNIFORM_ITEMS.filter(item => item.key !== CAP_CORD_SASH_PATCHES_KEY);
+
 export function isInvestitureEvent(eventType: ClubEvent['type']): boolean {
   return eventType === 'Investiture';
 }
 
-// Full mark stays 70 for every event type except Investiture, which is 80 —
-// unchanged from the previous rubric's totals.
+// Returns only the items that count for this event type: Cap/Cord/Sash/Patches
+// is part of the formal Investiture uniform and does not apply otherwise.
+export function memberUniformItemsFor(eventType: ClubEvent['type']) {
+  return isInvestitureEvent(eventType) ? MEMBER_UNIFORM_ITEMS : MEMBER_REGULAR_UNIFORM_ITEMS;
+}
+
+// The uniform checklist's full mark: 70 for the 7 regular items, 80 at
+// Investiture with Cap/Cord/Sash/Patches added — attendance is not part of
+// this mark; it's scored and shown separately.
 export function getMemberMaxScore(eventType: ClubEvent['type']): number {
-  return isInvestitureEvent(eventType) ? 80 : 70;
+  return memberUniformItemsFor(eventType).length * UNIFORM_ITEM_SCORE;
 }
 
 export interface MemberScoreResult {
@@ -32,8 +47,9 @@ export interface MemberScoreResult {
   maxScore: number;
 }
 
-// The 8 uniform items evenly split whatever's left after Attendance's fixed
-// 10 points (60/8 = 7.5 for a 70-point event, 70/8 = 8.75 for Investiture).
+// totalScore is the uniform checklist only (each ticked item worth a flat
+// 10), out of 70/80. attendanceScore is reported alongside it but kept out
+// of totalScore and maxScore entirely, per the club's rubric.
 export function calculateMemberScore(
   eventType: ClubEvent['type'],
   attendanceStatus: AttendanceStatus | undefined,
@@ -44,11 +60,11 @@ export function calculateMemberScore(
       throw new Error(`"${key}" must be ticked or unticked.`);
     }
   }
-  const maxScore = getMemberMaxScore(eventType);
-  const perItemValue = (maxScore - ATTENDANCE_SCORE) / MEMBER_UNIFORM_ITEMS.length;
+  const items = memberUniformItemsFor(eventType);
+  const maxScore = items.length * UNIFORM_ITEM_SCORE;
   const attendanceScore = attendanceStatus === 'Present' || attendanceStatus === 'Late' ? ATTENDANCE_SCORE : 0;
-  const uniformScore = MEMBER_UNIFORM_ITEMS.reduce((sum, item) => sum + (ticks[item.key] ? perItemValue : 0), 0);
-  return { attendanceScore, totalScore: attendanceScore + uniformScore, maxScore };
+  const totalScore = items.reduce((sum, item) => sum + (ticks[item.key] ? UNIFORM_ITEM_SCORE : 0), 0);
+  return { attendanceScore, totalScore, maxScore };
 }
 
 export const DRILL_COMMANDS = [

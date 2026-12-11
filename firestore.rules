@@ -81,16 +81,16 @@ service cloud.firestore {
       return exists(attendancePath) && get(attendancePath).data.status in ['Present', 'Late'] ? 10 : 0;
     }
 
-    // Member scoresheet: Attendance (10 pts, auto) + 8 uniform items ticked
-    // pass/fail, splitting whatever's left of the 70 (80 for Investiture)
-    // full mark evenly between them.
+    // Member scoresheet: Attendance (10 pts, auto, tracked separately) + 7
+    // uniform items each worth a flat 10 (70 full mark), plus Cap/Cord/Sash/
+    // Patches worth 10 more at Investiture only (80 full mark there).
+    // totalScore is the uniform checklist alone and never includes attendance.
     function validEvaluation(data, evaluationId) {
       let event = get(/databases/$(database)/documents/events/$(data.eventId)).data;
       let member = get(/databases/$(database)/documents/members/$(data.memberId)).data;
-      let maxScore = event.type == 'Investiture' ? 80 : 70;
-      // 8.0 forces float division — Firestore rules do integer (truncating) division
-      // between two ints, unlike JavaScript, which silently broke every score.
-      let perItem = (maxScore - 10) / 8.0;
+      let isInvestiture = event.type == 'Investiture';
+      let maxScore = isInvestiture ? 80 : 70;
+      let capScore = isInvestiture && data.capCordSashPatchesPass ? 10 : 0;
       return data.keys().hasAll(['id', 'orgId', 'eventId', 'memberId', 'attendanceScore', 'topsPass', 'pantsPass', 'beltPass', 'socksPass', 'shoesPass', 'neckerchiefPass', 'sliderPass', 'capCordSashPatchesPass', 'totalScore', 'maxScore', 'evaluatedAt'])
         && data.keys().hasOnly(['id', 'orgId', 'eventId', 'memberId', 'unitId', 'attendanceScore', 'topsPass', 'pantsPass', 'beltPass', 'socksPass', 'shoesPass', 'neckerchiefPass', 'sliderPass', 'capCordSashPatchesPass', 'totalScore', 'maxScore', 'notes', 'evaluatedAt'])
         && data.id == evaluationId && evaluationId == data.eventId + '_' + data.memberId
@@ -103,9 +103,8 @@ service cloud.firestore {
         && data.shoesPass is bool && data.neckerchiefPass is bool && data.sliderPass is bool && data.capCordSashPatchesPass is bool
         && data.attendanceScore == scoreAttendance(data.eventId, data.memberId)
         && data.maxScore == maxScore
-        && data.totalScore == data.attendanceScore
-          + (data.topsPass ? perItem : 0) + (data.pantsPass ? perItem : 0) + (data.beltPass ? perItem : 0) + (data.socksPass ? perItem : 0)
-          + (data.shoesPass ? perItem : 0) + (data.neckerchiefPass ? perItem : 0) + (data.sliderPass ? perItem : 0) + (data.capCordSashPatchesPass ? perItem : 0)
+        && data.totalScore == (data.topsPass ? 10 : 0) + (data.pantsPass ? 10 : 0) + (data.beltPass ? 10 : 0) + (data.socksPass ? 10 : 0)
+          + (data.shoesPass ? 10 : 0) + (data.neckerchiefPass ? 10 : 0) + (data.sliderPass ? 10 : 0) + capScore
         && data.get('notes', '') is string && data.evaluatedAt is string;
     }
 

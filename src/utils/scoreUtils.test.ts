@@ -22,10 +22,23 @@ test('attendance only counts for Present/Late, and unticked uniform items score 
   assert.equal(calculateMemberScore('Regular Meeting', 'Absent', noneTicked).totalScore, 0);
 });
 
-test('a single uniform item is worth 7.5 at a regular event and 8.75 at Investiture', () => {
+test('every uniform item, ticked alone, is worth a flat 10 at any event type', () => {
   const oneTicked = { ...noneTicked, [MEMBER_UNIFORM_ITEMS[0].key]: true };
-  assert.equal(calculateMemberScore('Regular Meeting', 'Absent', oneTicked).totalScore, 7.5);
-  assert.equal(calculateMemberScore('Investiture', 'Absent', oneTicked).totalScore, 8.75);
+  assert.equal(calculateMemberScore('Regular Meeting', 'Absent', oneTicked).totalScore, 10);
+  assert.equal(calculateMemberScore('Investiture', 'Absent', oneTicked).totalScore, 10);
+});
+
+test('Cap/Cord/Sash/Patches only counts at Investiture, worth 10 like any other item', () => {
+  const capOnly = { ...noneTicked, capCordSashPatchesPass: true };
+  assert.equal(calculateMemberScore('Regular Meeting', 'Absent', capOnly).totalScore, 0);
+  assert.equal(calculateMemberScore('Investiture', 'Absent', capOnly).totalScore, 10);
+});
+
+test('attendanceScore is reported separately and never added into totalScore', () => {
+  const result = calculateMemberScore('Regular Meeting', 'Present', allTicked);
+  assert.equal(result.attendanceScore, 10);
+  assert.equal(result.totalScore, 70);
+  assert.equal(result.totalScore + result.attendanceScore, 80);
 });
 
 test('calculateMemberScore rejects a missing or non-boolean tick', () => {

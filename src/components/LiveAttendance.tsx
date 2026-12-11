@@ -12,8 +12,9 @@ import {
   Calendar, 
   Sparkles, 
   ChevronDown, 
-  CheckSquare, 
-  FileText 
+  CheckSquare,
+  FileText,
+  Pencil
 } from 'lucide-react';
 import { useClub } from '../context/ClubContext';
 import { AttendanceStatus, ClubBranch, Member } from '../types/club';
@@ -670,10 +671,23 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
 
                       {/* Pass Modal / Note trigger */}
                       {canManageScoring && <td className="py-3 px-4">
-                        <button type="button" disabled={!activeEvent || evaluationsLoading || !!evaluationsError} aria-label={`Score ${member.firstName} ${member.lastName}`}
-                          onClick={() => { setScoreMessage(''); setScoringMemberId(member.id); }} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900 hover:bg-blue-100 disabled:opacity-50">
-                          {evaluation ? `${evaluation.totalScore}/${evaluation.maxScore} · Edit` : 'Score'}
-                        </button>
+                        {evaluation ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800">
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Scored {evaluation.totalScore}/{evaluation.maxScore}
+                            </span>
+                            <button type="button" disabled={!activeEvent || evaluationsLoading || !!evaluationsError} aria-label={`Edit score for ${member.firstName} ${member.lastName}`}
+                              onClick={() => { setScoreMessage(''); setScoringMemberId(member.id); }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                              <Pencil className="h-3.5 w-3.5" /> Edit
+                            </button>
+                          </div>
+                        ) : (
+                          <button type="button" disabled={!activeEvent || evaluationsLoading || !!evaluationsError} aria-label={`Score ${member.firstName} ${member.lastName}`}
+                            onClick={() => { setScoreMessage(''); setScoringMemberId(member.id); }} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900 hover:bg-blue-100 disabled:opacity-50">
+                            Score
+                          </button>
+                        )}
                       </td>}
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">

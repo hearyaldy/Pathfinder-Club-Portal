@@ -765,6 +765,7 @@ export const SettingsPage: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {units
                 .filter(u => unitBranchFilter === 'All' ? true : u.branch === unitBranchFilter)
+                .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
                 .map((unit) => {
                   const unitYouth = members.filter(m => m.unitId === unit.id || m.unitName === unit.name);
                   const unassigned = members.filter(m => !m.unitId && (m.branch === unit.branch || m.branch === 'Staff'));
