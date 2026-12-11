@@ -42,7 +42,7 @@ export function buildGradingPdf(mode: 'detailed' | 'summary', context: { clubNam
         return `${score(attendancePoints(meeting.attendance))} / ${score(meeting.uniformScore)}${flag}`;
       }) : []),
       totals.attendanceRecorded ? score(totals.attendance) : '—',
-      totals.uniformRecorded ? score(totals.uniform) : '—',
+      totals.uniformRecorded ? score(totals.uniform + totals.attendance) : '—',
       ...ASSESSMENT_FIELDS.map(field => score(row.assessment?.[field])),
     ];
   });
