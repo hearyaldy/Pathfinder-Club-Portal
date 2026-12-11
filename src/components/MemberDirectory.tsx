@@ -48,7 +48,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
         if (!matchesName && !matchesReg && !matchesClass && !matchesParent) return false;
       }
       return true;
-    });
+    }).sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
   }, [members, selectedBranch, selectedUnit, searchQuery]);
 
   return (
@@ -109,7 +109,7 @@ export const MemberDirectory: React.FC<MemberDirectoryProps> = ({
               className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-800 focus:ring-1 focus:ring-blue-900 focus:outline-hidden"
             >
               <option value="All">All Club Units</option>
-              {units.map(u => (
+              {[...units].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).map(u => (
                 <option key={u.id} value={u.id}>{u.name}</option>
               ))}
             </select>

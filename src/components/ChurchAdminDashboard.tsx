@@ -35,6 +35,7 @@ export const ChurchAdminDashboard: React.FC = () => {
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<'All' | RegistrationStatus>('All');
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<'All' | ClubBranch>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'name-asc' | 'name-desc' | 'date-desc' | 'date-asc' | 'unit-asc' | 'status'>('name-asc');
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [reviewNote, setReviewNote] = useState('');
 
@@ -76,8 +77,17 @@ export const ChurchAdminDashboard: React.FC = () => {
         }
       }
       return true;
+    }).sort((a, b) => {
+      switch (sortBy) {
+        case 'name-desc': return `${b.firstName} ${b.lastName}`.localeCompare(`${a.firstName} ${a.lastName}`);
+        case 'date-desc': return (b.registrationDate || '').localeCompare(a.registrationDate || '');
+        case 'date-asc': return (a.registrationDate || '').localeCompare(b.registrationDate || '');
+        case 'unit-asc': return (a.unitName || 'Unassigned').localeCompare(b.unitName || 'Unassigned', undefined, { numeric: true });
+        case 'status': return a.registrationStatus.localeCompare(b.registrationStatus);
+        default: return `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`);
+      }
     });
-  }, [members, selectedStatusFilter, selectedBranchFilter, searchQuery]);
+  }, [members, selectedStatusFilter, selectedBranchFilter, searchQuery, sortBy]);
 
   const openReviewModal = (member: Member) => {
     setSelectedMember(member);
@@ -208,7 +218,7 @@ export const ChurchAdminDashboard: React.FC = () => {
 
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-3">
           {/* Status Tabs (Interactive Segmented Buttons) */}
           <div className="flex items-center gap-1 overflow-x-auto p-1 bg-slate-100 rounded-lg shrink-0 no-scrollbar">
             {(['All', 'Pending Review', 'Approved', 'Needs Clarification', 'Archived'] as const).map((st) => {
@@ -254,6 +264,23 @@ export const ChurchAdminDashboard: React.FC = () => {
                 {br}
               </button>
             ))}
+          </div>
+
+          {/* Sort control */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-xs text-slate-500 font-medium mr-1">Sort:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
+            >
+              <option value="name-asc">Name (A-Z)</option>
+              <option value="name-desc">Name (Z-A)</option>
+              <option value="date-desc">Registration date (newest)</option>
+              <option value="date-asc">Registration date (oldest)</option>
+              <option value="unit-asc">Unit (A-Z)</option>
+              <option value="status">Status</option>
+            </select>
           </div>
         </div>
 

@@ -63,6 +63,7 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('All');
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<'All' | ClubBranch>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'name-asc' | 'name-desc' | 'unit-asc' | 'class-asc'>('name-asc');
   const [quickNoteMemberId, setQuickNoteMemberId] = useState<string | null>(null);
   const [customNote, setCustomNote] = useState('');
   const [scoringMemberId, setScoringMemberId] = useState<string | null>(null);
@@ -118,8 +119,15 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
       );
     }
 
-    return list;
-  }, [members, activeEvent, selectedBranchFilter, selectedUnitFilter, searchQuery]);
+    return [...list].sort((a, b) => {
+      switch (sortBy) {
+        case 'name-desc': return `${b.firstName} ${b.lastName}`.localeCompare(`${a.firstName} ${a.lastName}`);
+        case 'unit-asc': return (a.unitName || 'Unassigned').localeCompare(b.unitName || 'Unassigned', undefined, { numeric: true });
+        case 'class-asc': return a.className.localeCompare(b.className);
+        default: return `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`);
+      }
+    });
+  }, [members, activeEvent, selectedBranchFilter, selectedUnitFilter, searchQuery, sortBy]);
 
   const handleStatusClick = (memberId: string, status: AttendanceStatus) => {
     if (!activeEvent) return;
@@ -280,7 +288,7 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
           {drillScoreMessage && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{drillScoreMessage}</p>}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs divide-y divide-slate-100">
             {units.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No units registered for this church yet.</p>}
-            {units.map(unit => {
+            {[...units].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).map(unit => {
               const submissions = activeEvent ? getUnitDrillEvaluationsForEvent(activeEvent.id, unit.id) : [];
               const average = activeEvent ? getUnitDrillAverageForEvent(activeEvent.id, unit.id) : undefined;
               const disabled = !activeEvent || drillEvaluationsLoading || !!drillEvaluationsError;
@@ -478,6 +486,17 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
               </button>
             ))}
           </div>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 shrink-0 focus:ring-2 focus:ring-blue-900 focus:outline-hidden"
+          >
+            <option value="name-asc">Sort: Name (A-Z)</option>
+            <option value="name-desc">Sort: Name (Z-A)</option>
+            <option value="unit-asc">Sort: Unit (A-Z)</option>
+            <option value="class-asc">Sort: Class (A-Z)</option>
+          </select>
         </div>
       </div>
 
@@ -488,6 +507,7 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-4">#</th>
                 <th className="py-3 px-4">Member Name</th>
                 <th className="py-3 px-4">Branch & Class</th>
                 <th className="py-3 px-4">Unit / Counselor</th>
@@ -500,19 +520,22 @@ export const LiveAttendance: React.FC<LiveAttendanceProps> = ({
             <tbody className="divide-y divide-slate-100 text-xs">
               {eligibleMembers.length === 0 ? (
                 <tr>
-                  <td colSpan={canManageScoring ? 7 : 6} className="py-12 text-center text-slate-500">
+                  <td colSpan={canManageScoring ? 8 : 7} className="py-12 text-center text-slate-500">
                     <p className="font-semibold text-sm">No members found in this unit or search view.</p>
                     <p className="text-xs text-slate-400 mt-1">Make sure members are approved in the Church Review queue.</p>
                   </td>
                 </tr>
               ) : (
-                eligibleMembers.map((member) => {
+                eligibleMembers.map((member, index) => {
                   const record = activeEvent ? getMemberAttendanceForEvent(activeEvent.id, member.id) : undefined;
                   const currentStatus: AttendanceStatus = record ? record.status : 'Absent';
                   const evaluation = activeEvent && !evaluationsLoading && !evaluationsError ? getMemberEvaluationForEvent(activeEvent.id, member.id) : undefined;
 
                   return (
                     <tr key={member.id} className="hover:bg-slate-50/60 transition-colors">
+                      {/* Row number */}
+                      <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">{index + 1}</td>
+
                       {/* Name & ID */}
                       <td className="py-3 px-4">
                         <button type="button" onClick={() => onViewMemberDetails(member)} className="flex items-center gap-2.5 text-left cursor-pointer group">

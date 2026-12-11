@@ -26,12 +26,13 @@ import {
 } from 'lucide-react';
 import { useClub } from '../context/ClubContext';
 import { EditUnitModal } from './EditUnitModal';
+import { EditDivisionModal } from './EditDivisionModal';
 import { CurrencySelect } from './CurrencySelect';
 import { currencyCode, currencyStep, formatClubDues } from '../utils/currency';
 import { districtOptions, resolveDistrict } from '../utils/district';
 import type { CurrencyCode } from '../types/club';
 import { EditClubModal } from './EditClubModal';
-import { ChurchOrganization, UserRole, ClubUnit, ClubBranch, ClubEntity, ClubType } from '../types/club';
+import { ChurchOrganization, UserRole, ClubUnit, ClubBranch, ClubEntity, ClubType, Division } from '../types/club';
 
 const SETTINGS_TABS = [
   { id: 'clubs', label: 'Clubs', icon: Building2 },
@@ -121,6 +122,8 @@ export const SettingsPage: React.FC = () => {
   const [showAddUnitModal, setShowAddUnitModal] = useState(false);
   const [editingUnit, setEditingUnit] = useState<ClubUnit | null>(null);
   const [unitSaveMessage, setUnitSaveMessage] = useState('');
+  const [editingDivision, setEditingDivision] = useState<Division | null>(null);
+  const [divisionSaveMessage, setDivisionSaveMessage] = useState('');
   const canEditHierarchy = !!currentUser && currentUser.role !== 'Parent / Member' && (
     currentUser.orgId === currentOrgId || ['Super Admin', 'Mission Youth Director', 'District Coordinator'].includes(currentUser.role)
   );
@@ -653,6 +656,8 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
 
+              {divisionSaveMessage && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[11px] text-emerald-800">{divisionSaveMessage}</p>}
+
               {divisions.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {divisions.map(div => (
@@ -664,6 +669,16 @@ export const SettingsPage: React.FC = () => {
                       {div.ageRange && <span className="text-slate-500">{div.ageRange}</span>}
                       <span className="text-slate-400">·</span>
                       <span className="text-slate-600">{units.filter(u => u.divisionId === div.id).length} unit(s)</span>
+                      {canEditHierarchy && (
+                        <button
+                          onClick={() => { setDivisionSaveMessage(''); setEditingDivision(div); }}
+                          aria-label={`Edit division ${div.name}`}
+                          className="text-slate-400 hover:text-blue-900 cursor-pointer"
+                          title="Edit division"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           if (window.confirm(`Delete division "${div.name}"? Its units become ungrouped.`)) {
@@ -2183,6 +2198,11 @@ export const SettingsPage: React.FC = () => {
         <EditUnitModal key={editingUnit.id} unit={editingUnit}
           onClose={() => setEditingUnit(null)}
           onSaved={() => { setEditingUnit(null); setUnitSaveMessage('Unit details saved.'); }} />
+      )}
+      {editingDivision && canEditHierarchy && (
+        <EditDivisionModal key={editingDivision.id} division={editingDivision}
+          onClose={() => setEditingDivision(null)}
+          onSaved={() => { setEditingDivision(null); setDivisionSaveMessage('Division details saved.'); }} />
       )}
       {editingClub && canEditHierarchy && (
         <EditClubModal key={editingClub.id} club={editingClub}
