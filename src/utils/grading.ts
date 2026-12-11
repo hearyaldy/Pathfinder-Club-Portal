@@ -1,6 +1,27 @@
 import type { GradingStudent, GradingMeeting, GradingAssessment, Quarter } from '../types/grading';
 import { ASSESSMENT_FIELDS } from '../types/grading';
 export const normalizeStudentName = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+// Dice's coefficient over character bigrams — a nickname/spelling-variant
+// aware similarity, used only to suggest a registered-member link (never to
+// apply one without a person confirming it).
+export function nameSimilarity(a: string, b: string): number {
+  const bigrams = (value: string) => {
+    const chars = normalizeStudentName(value).replace(/[^a-z0-9]/g, '');
+    const grams: string[] = [];
+    for (let i = 0; i < chars.length - 1; i++) grams.push(chars.slice(i, i + 2));
+    return grams;
+  };
+  const left = bigrams(a), right = bigrams(b);
+  if (left.length === 0 || right.length === 0) return left.length === right.length ? 1 : 0;
+  const remaining = new Map<string, number>();
+  right.forEach(gram => remaining.set(gram, (remaining.get(gram) ?? 0) + 1));
+  let matches = 0;
+  left.forEach(gram => {
+    const count = remaining.get(gram) ?? 0;
+    if (count > 0) { matches++; remaining.set(gram, count - 1); }
+  });
+  return (2 * matches) / (left.length + right.length);
+}
 export function validSchoolYear(value: string): boolean {
   const match = /^(\d{4})-(\d{2})$/.exec(value);
   return !!match && Number(match[2]) === (Number(match[1]) + 1) % 100;
